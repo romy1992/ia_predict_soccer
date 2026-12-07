@@ -33,6 +33,13 @@ MARKET_FAIR_PROB_COLUMN: dict[str, str] = {
     "under_over_4_5": "prob_norm_over_4_5",
 }
 
+# Mercati derivati dalla 1X2 del mercato (stesse colonne `prob_norm_*` della h2h):
+# (prob_norm_home, prob_norm_draw, prob_norm_away) -> probabilita' dell'esito positivo.
+MARKET_FAIR_PROB_DERIVED: dict[str, Any] = {
+    "dc_from_1x2": lambda ph, pd_, pa: ph + pd_,  # 1X
+    "dnb": lambda ph, pd_, pa: ph / (ph + pa),    # casa, pareggio rimborsato
+}
+
 # Mercati dove il confronto NON e' possibile, col motivo (scritto nel rapporto).
 MARKET_NOT_COMPARABLE_REASON: dict[str, str] = {
     "dc": "1X e' uno dei tre esiti sovrapposti (1X/12/X2): dalle sole quote DC non si ricava una probabilita' senza margine dell'evento",
@@ -114,6 +121,17 @@ def market_fair_probability(X: pd.DataFrame, market: str) -> tuple[Optional[pd.S
     (None, motivo per cui il confronto non e' possibile)."""
     if market in MARKET_NOT_COMPARABLE_REASON:
         return None, MARKET_NOT_COMPARABLE_REASON[market]
+    if market in MARKET_FAIR_PROB_DERIVED:
+        needed = ["prob_norm_home", "prob_norm_draw", "prob_norm_away"]
+        if any(c not in X.columns for c in needed):
+            return None, "colonne prob_norm_home/draw/away assenti dal dataset"
+        parts = [pd.to_numeric(X[c], errors="coerce").where(lambda s: s > 0.0) for c in needed]
+        total = parts[0] + parts[1] + parts[2]
+        p = MARKET_FAIR_PROB_DERIVED[market](parts[0] / total, parts[1] / total, parts[2] / total)
+        p = p.where((p > 0.0) & (p < 1.0))
+        if p.notna().sum() == 0:
+            return None, "nessuna riga con quote 1X2 valide"
+        return p, None
     column = MARKET_FAIR_PROB_COLUMN.get(market)
     if column is None:
         return None, f"nessuna mappatura quote->probabilita' per il mercato {market}"

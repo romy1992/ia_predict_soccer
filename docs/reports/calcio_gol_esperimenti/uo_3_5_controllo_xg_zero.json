@@ -1,0 +1,167 @@
+{
+ "info": {
+  "market": "under_over_3_5",
+  "rows": 9416,
+  "base_rate": 0.3213678844519966,
+  "folds": 5,
+  "from": "2023-05-03",
+  "to": "2026-12-06",
+  "xg_zero_share_all": 0.09834324553950723
+ },
+ "variants": {
+  "base": {
+   "n_features": 33,
+   "champion": "random_forest",
+   "search": {
+    "logistic": {
+     "selection_score": 0.6730776983543412,
+     "params": {
+      "selector__k": "30",
+      "model__solver": "liblinear",
+      "model__C": "1.0"
+     }
+    },
+    "random_forest": {
+     "selection_score": 0.6908129529245038,
+     "params": {
+      "selector__k": "20",
+      "model__min_samples_split": "10",
+      "model__min_samples_leaf": "1",
+      "model__max_depth": "16"
+     }
+    }
+   },
+   "secs": 40.9,
+   "p_extreme": 0,
+   "metrics": {
+    "log_loss": 0.6113566764760856,
+    "brier": 0.21074957169778466,
+    "ece": 0.011217991258521399,
+    "auc": 0.6013390884052627
+   },
+   "metrics_clip": {
+    "log_loss": 0.6113566764760856,
+    "brier": 0.21074957169778466,
+    "ece": 0.011217991258521399,
+    "auc": 0.6013390884052627
+   },
+   "market": {
+    "log_loss": 0.6015828549177876,
+    "brier": 0.20635353943617932,
+    "ece": 0.019507823217963786,
+    "auc": 0.6297557791404098
+   }
+  },
+  "xg_zero": {
+   "n_features": 36,
+   "champion": "random_forest",
+   "search": {
+    "logistic": {
+     "selection_score": 0.6744625376890985,
+     "params": {
+      "selector__k": "30",
+      "model__solver": "liblinear",
+      "model__C": "0.5"
+     }
+    },
+    "random_forest": {
+     "selection_score": 0.6819649772964236,
+     "params": {
+      "selector__k": "10",
+      "model__min_samples_split": "2",
+      "model__min_samples_leaf": "1",
+      "model__max_depth": "8"
+     }
+    }
+   },
+   "secs": 32.6,
+   "p_extreme": 1,
+   "vs_base": {
+    "rows": 4713,
+    "base": {
+     "log_loss": 0.6113566764760856,
+     "brier": 0.21074957169778466,
+     "ece": 0.011217991258521399,
+     "auc": 0.6013390884052627
+    },
+    "cand": {
+     "log_loss": 0.6076534681643714,
+     "brier": 0.209113677266708,
+     "ece": 0.012840590188380846,
+     "auc": 0.6118539277679238
+    },
+    "delta": {
+     "log_loss": -0.0037032083117142234,
+     "brier": -0.0016358944310766732,
+     "ece": 0.0016225989298594475
+    },
+    "delta_ll_ci95": [
+     -0.0061643448201872085,
+     -0.0005603632352887865
+    ],
+    "folds_ll_better": "4/5",
+    "pass_strict": false,
+    "pass_policy": true,
+    "market": {
+     "rows": 4713,
+     "metrics": {
+      "log_loss": 0.6015828549177876,
+      "brier": 0.20635353943617932,
+      "ece": 0.019507823217963786,
+      "auc": 0.6297557791404098
+     },
+     "base_vs_market_ll": 0.00977382155829798,
+     "cand_vs_market_ll": 0.006070613246583756,
+     "cand_vs_market_ci95": [
+      0.0029171236856932454,
+      0.009388747692945152
+     ],
+     "cand_beats_market": false
+    }
+   },
+   "vs_base_clip": {
+    "rows": 4713,
+    "base": {
+     "log_loss": 0.6113566764760856,
+     "brier": 0.21074957169778466,
+     "ece": 0.011217991258521399,
+     "auc": 0.6013390884052627
+    },
+    "cand": {
+     "log_loss": 0.607657754756206,
+     "brier": 0.20911376213833963,
+     "ece": 0.012836346606798202,
+     "auc": 0.6118539277679238
+    },
+    "delta": {
+     "log_loss": -0.003698921719879622,
+     "brier": -0.001635809559445034,
+     "ece": 0.0016183553482768034
+    },
+    "delta_ll_ci95": [
+     -0.006164130490595478,
+     -0.0005602560704929214
+    ],
+    "folds_ll_better": "4/5",
+    "pass_strict": false,
+    "pass_policy": true,
+    "market": {
+     "rows": 4713,
+     "metrics": {
+      "log_loss": 0.6015828549177876,
+      "brier": 0.20635353943617932,
+      "ece": 0.019507823217963786,
+      "auc": 0.6297557791404098
+     },
+     "base_vs_market_ll": 0.00977382155829798,
+     "cand_vs_market_ll": 0.006074899838418357,
+     "cand_vs_market_ci95": [
+      0.002921410277527856,
+      0.009388854857741017
+     ],
+     "cand_beats_market": false
+    }
+   }
+  }
+ }
+}

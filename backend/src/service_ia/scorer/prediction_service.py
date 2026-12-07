@@ -21,6 +21,7 @@ from src.data.player.coverage_report import TOP5_LEAGUES
 from src.data.player.player_lineup_models import PlayerLineup
 from src.data.player.player_lineup_service import extract_lineup_players
 from src.data.player.scorer_prediction_models import PlayerScorerPrediction
+from src.data.player.extra_features import load_team_stats
 from src.data.player.scoring_dataset import build_dataset, load_raw, load_stats
 from src.service_ia.model.match import Match
 from src.service_ia.scorer import model_store
@@ -139,7 +140,9 @@ def predict_upcoming(session: Session, bundle: dict, *, leagues: Iterable[int] =
     matches = pd.concat([hist_matches, up], ignore_index=True)
     all_lineups = pd.concat([hist_lineups, up_lineups], ignore_index=True)
     stats = load_stats(session, hist_matches["fixture_id"].tolist()) if model_store.bundle_uses_stats(bundle) else None
-    frame = build_dataset(matches, all_lineups, hist_events, upcoming_fixture_ids=ready_ids, stats=stats)
+    team_stats = load_team_stats(session, hist_matches["fixture_id"].tolist()) if model_store.bundle_uses_extra(bundle) else None
+    frame = build_dataset(matches, all_lineups, hist_events, upcoming_fixture_ids=ready_ids, stats=stats,
+                          team_stats=team_stats)
     frame = frame[frame["fixture_id"].isin(ready_ids)].copy()
     if frame.empty:
         return {"fixtures": len(ids), "predicted": 0, "skipped_same_lineup": 0, "no_lineup": len(ids)}
@@ -178,7 +181,7 @@ def dataset_for_training(session: Session, *, leagues: Iterable[int] = SCORER_HI
 
     year = datetime.now(timezone.utc).year
     return build_from_session(session, list(leagues), list(range(year - HISTORY_SEASONS_BACK, year + 1)),
-                              finished_statuses)
+                              finished_statuses, with_extra=model_store.feature_set_name() == "v3")
 
 
 def settle_predictions(session: Session, finished_statuses: Iterable[str] = ("FT", "AET", "PEN", "ABD")) -> dict:
