@@ -24,6 +24,7 @@ import pandas as pd
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from src.data.player.extra_features import SCORER_EXTRA_FEATURES, load_team_stats, scorer_extra_frame
 from src.data.player.player_lineup_models import PlayerLineup
 from src.data.player.player_models import PlayerMatchEvent
 from src.data.player.player_stats_models import PlayerMatchStats
@@ -49,6 +50,9 @@ STATS_FEATURES = [
     "pen_won_l20", "rating_l5", "stats_games_l10",
 ]
 FEATURE_COLUMNS_V2 = FEATURE_COLUMNS + STATS_FEATURES
+# v3: v2 + minuti/titolarita', forma recente pesata e forza dell'avversario (`extra_features.py`). Richiede le
+# statistiche di squadra (`team_stats`); validato in walk-forward (docs/player_features_v3.md).
+FEATURE_COLUMNS_V3 = FEATURE_COLUMNS_V2 + SCORER_EXTRA_FEATURES
 STATS_RAW_COLUMNS = ["shots_total", "shots_on", "key_passes", "pen_won", "rating", "fouls_committed", "fouls_drawn"]
 SHRINK_K = 3.0  # peso (in "partite da 90'") del tasso di ruolo nel tasso del giocatore
 # Usati solo quando non esiste ancora nessuna storia del ruolo (inizio dataset).
@@ -304,19 +308,27 @@ def fill_missing_roles(matches: pd.DataFrame, lineups: pd.DataFrame) -> pd.DataF
 
 
 def build_dataset(matches: pd.DataFrame, lineups: pd.DataFrame, events: pd.DataFrame,
-                  upcoming_fixture_ids: Iterable[int] = (), stats: pd.DataFrame | None = None) -> pd.DataFrame:
+                  upcoming_fixture_ids: Iterable[int] = (), stats: pd.DataFrame | None = None,
+                  team_stats: pd.DataFrame | None = None) -> pd.DataFrame:
     """Dataset finale: META + FEATURE + TARGET, ordinato per data.
+
+    `team_stats` (opzionale, da `load_team_stats`): se passato aggiunge le colonne v3 (`SCORER_EXTRA_FEATURES`).
 
     `upcoming_fixture_ids`: partite NON ancora giocate (nessun evento) di cui si vuole la riga di
     previsione per i soli titolari della formazione ufficiale. Le feature restano point-in-time
     (usano solo il passato); `scored` vale 0 e non va usato."""
     upcoming = set(int(x) for x in upcoming_fixture_ids)
+    with_extra = team_stats is not None
+    extra_cols = SCORER_EXTRA_FEATURES if with_extra else []
     if matches.empty or lineups.empty:
-        return pd.DataFrame(columns=META_COLUMNS + FEATURE_COLUMNS_V2 + [TARGET])
+        return pd.DataFrame(columns=META_COLUMNS + FEATURE_COLUMNS_V2 + extra_cols + [TARGET])
     lineups = fill_missing_roles(matches, lineups)
     a = attach_stats(_appearances(matches, lineups, events), stats)
     played = a[a["played"]].copy()
     feats = _player_features(played)
+    if with_extra:
+        extra = scorer_extra_frame(feats, matches, events, team_stats, upcoming)
+        feats = feats.merge(extra, on=["fixture_id", "player_id"], how="left")
     form = _team_form(matches, events, upcoming)
     pairs = (feats[["fixture_id", "team_id", "opp_id", "match_date"]].drop_duplicates())
     conc = _opp_conceded_by_role(played, pairs)
@@ -337,7 +349,7 @@ def build_dataset(matches: pd.DataFrame, lineups: pd.DataFrame, events: pd.DataF
     for pos in ("F", "M", "D"):
         out[f"pos_{pos}"] = (out["position"] == pos).astype(int)
     out["is_starter"] = out["is_starter"].astype(int)
-    cols = META_COLUMNS + FEATURE_COLUMNS_V2 + [TARGET]
+    cols = META_COLUMNS + FEATURE_COLUMNS_V2 + extra_cols + [TARGET]
     return out[cols].sort_values(["match_date", "fixture_id", "player_id"]).reset_index(drop=True)
 
 
@@ -357,7 +369,10 @@ def temporal_cv_splits(df: pd.DataFrame, n_folds: int = 3) -> list[tuple[list[in
 
 
 def build_from_session(session: Session, leagues: Sequence[int], seasons: Sequence[int],
-                       finished_statuses: Iterable[str]) -> pd.DataFrame:
+                       finished_statuses: Iterable[str], with_extra: bool = False) -> pd.DataFrame:
     matches, lineups, events = load_raw(session, leagues, seasons, finished_statuses)
     stats = load_stats(session, matches["fixture_id"].tolist()) if not matches.empty else None
-    return build_dataset(matches, lineups, events, stats=stats)
+    team_stats = load_team_stats(session, matches["fixture_id"].tolist()) if with_extra and not matches.empty else None
+    if with_extra and team_stats is None:
+        team_stats = pd.DataFrame(columns=["fixture_id", "team_id", "shots", "shots_on", "fouls", "yellows"])
+    return build_dataset(matches, lineups, events, stats=stats, team_stats=team_stats)

@@ -26,7 +26,10 @@ from sklearn.linear_model import LogisticRegression
 from sklearn.pipeline import make_pipeline
 from sklearn.preprocessing import StandardScaler
 
-from src.data.player.scoring_dataset import FEATURE_COLUMNS, FEATURE_COLUMNS_V2, STATS_FEATURES, TARGET
+from src.data.player.scoring_dataset import (
+    FEATURE_COLUMNS, FEATURE_COLUMNS_V2, FEATURE_COLUMNS_V3, STATS_FEATURES, TARGET,
+)
+from src.data.player.extra_features import SCORER_EXTRA_FEATURES
 from src.ml.evaluation.classification_report import compute_compact_classification_summary
 from src.ml.evaluation.probability_metrics import compute_probability_metrics
 from src.ml.registry.promotion_policy import DEFAULT_PROMOTION_POLICY
@@ -85,8 +88,18 @@ def _estimator(family: str = "voting"):
 
 
 def active_columns() -> list[str]:
-    """Colonne usate per ADDESTRARE. Default v1; `PLAYER_FEATURE_SET=v2` aggiunge le statistiche per giocatore."""
-    return list(FEATURE_COLUMNS_V2 if os.getenv("PLAYER_FEATURE_SET", "v1").lower() == "v2" else FEATURE_COLUMNS)
+    """Colonne usate per ADDESTRARE. Default v1; `PLAYER_FEATURE_SET=v2` aggiunge le statistiche per giocatore,
+    `v3` anche minuti/forma/avversario (serve il dataset costruito con `with_extra=True`)."""
+    return list({"v2": FEATURE_COLUMNS_V2, "v3": FEATURE_COLUMNS_V3}.get(
+        os.getenv("PLAYER_FEATURE_SET", "v1").lower(), FEATURE_COLUMNS))
+
+
+def feature_set_name() -> str:
+    return os.getenv("PLAYER_FEATURE_SET", "v1").lower() if os.getenv("PLAYER_FEATURE_SET", "v1").lower() in ("v2", "v3") else "v1"
+
+
+def bundle_uses_extra(bundle: dict[str, Any]) -> bool:
+    return any(c in SCORER_EXTRA_FEATURES for c in bundle.get("feature_columns", []))
 
 
 def bundle_uses_stats(bundle: dict[str, Any]) -> bool:
@@ -122,7 +135,7 @@ def train_bundle(dataset: pd.DataFrame, family: str = "voting", columns: Optiona
 
 
 def predict_proba(bundle: dict[str, Any], frame: pd.DataFrame) -> np.ndarray:
-    missing = [c for c in bundle["feature_columns"] if c not in FEATURE_COLUMNS_V2]
+    missing = [c for c in bundle["feature_columns"] if c not in FEATURE_COLUMNS_V3]
     if missing:
         raise ValueError(f"Il bundle usa feature sconosciute al codice ({missing[:3]}): riaddestrare.")
     return bundle["model"].predict_proba(_matrix(frame, bundle["medians"], list(bundle["feature_columns"])))[:, 1]
@@ -203,7 +216,7 @@ def train_candidate(dataset: pd.DataFrame, *, reg: Optional[ModelRegistry] = Non
         model_path=key, market=MARKET, model_name=family, metrics=metrics,
         feature_names=list(bundle["feature_columns"]),
         params={"family": family, "target": "anytime_goal_regulation"},
-        extra={"sklearn_version": bundle["sklearn_version"], "feature_set": "v2" if bundle_uses_stats(bundle) else "v1", "n_fixtures": bundle["n_fixtures"],
+        extra={"sklearn_version": bundle["sklearn_version"], "feature_set": "v3" if bundle_uses_extra(bundle) else "v2" if bundle_uses_stats(bundle) else "v1", "n_fixtures": bundle["n_fixtures"],
                "train_until": bundle["train_until"], "dataset_version": f"player_scoring:{bundle['train_until']}"},
         stage="candidate",
     )
@@ -263,7 +276,7 @@ def load_production_bundle(*, reg: Optional[ModelRegistry] = None) -> Optional[d
     except Exception:  # noqa: BLE001 - bucket non raggiungibile = nessun modello, non un crash del job
         logger.exception("Scorer: impossibile leggere il modello production")
         return None
-    if bundle.get("sklearn_version") != sklearn.__version__ or not set(bundle.get("feature_columns", [])) <= set(FEATURE_COLUMNS_V2):
+    if bundle.get("sklearn_version") != sklearn.__version__ or not set(bundle.get("feature_columns", [])) <= set(FEATURE_COLUMNS_V3):
         logger.warning("Scorer: modello production non compatibile (sklearn o feature cambiate): riaddestrare e ripromuovere")
         return None
     bundle["run_id"] = run["run_id"]

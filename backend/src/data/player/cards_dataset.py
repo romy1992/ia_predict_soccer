@@ -24,6 +24,7 @@ import pandas as pd
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from src.data.player.extra_features import CARDS_EXTRA_FEATURES, cards_extra_frame
 from src.data.player.scoring_dataset import (
     META_COLUMNS, REGULATION_END, SHRINK_K, _appearances, _role_prior, attach_stats, fill_missing_roles, load_raw,
     load_stats, rolling_per90, stats_coverage,
@@ -41,6 +42,8 @@ FEATURE_COLUMNS = [
 # v2: falli per giocatore (`player_match_stats`), assenti (NaN) per le partite senza statistiche.
 STATS_FEATURES = ["fouls_c_p90_l10", "fouls_d_p90_l10", "fouls_c_p90_l5", "stats_games_l10"]
 FEATURE_COLUMNS_V2 = FEATURE_COLUMNS + STATS_FEATURES
+# v3: v2 + forma dei gialli pesata (`extra_features.py`).
+FEATURE_COLUMNS_V3 = FEATURE_COLUMNS_V2 + CARDS_EXTRA_FEATURES
 YELLOW_DETAILS = {"yellow card", "second yellow card"}
 # Usati solo quando non esiste ancora nessuna storia del ruolo (inizio dataset): gialli per 90'.
 FALLBACK_YELLOW_PER90 = {"F": 0.10, "M": 0.17, "D": 0.15}
@@ -139,14 +142,16 @@ def _referee_form(matches: pd.DataFrame, events: pd.DataFrame, referees: pd.Data
 
 def build_dataset(matches: pd.DataFrame, lineups: pd.DataFrame, events: pd.DataFrame,
                   referees: pd.DataFrame | None = None,
-                  upcoming_fixture_ids: Iterable[int] = (), stats: pd.DataFrame | None = None) -> pd.DataFrame:
+                  upcoming_fixture_ids: Iterable[int] = (), stats: pd.DataFrame | None = None,
+                  with_extra: bool = False) -> pd.DataFrame:
     """Dataset finale: META + FEATURE + TARGET, ordinato per data.
 
     `upcoming_fixture_ids`: partite NON ancora giocate di cui si vuole la riga di previsione per i soli
     titolari della formazione ufficiale (feature solo dal passato; `yellow` vale 0 e non va usato)."""
     upcoming = set(int(x) for x in upcoming_fixture_ids)
+    extra_cols = CARDS_EXTRA_FEATURES if with_extra else []
     if matches.empty or lineups.empty:
-        return pd.DataFrame(columns=META_COLUMNS + FEATURE_COLUMNS_V2 + [TARGET])
+        return pd.DataFrame(columns=META_COLUMNS + FEATURE_COLUMNS_V2 + extra_cols + [TARGET])
     referees = referees if referees is not None else pd.DataFrame(columns=["fixture_id", "referee"])
     lineups = fill_missing_roles(matches, lineups)
     a = attach_stats(_appearances(matches, lineups, events), stats)
@@ -162,6 +167,8 @@ def build_dataset(matches: pd.DataFrame, lineups: pd.DataFrame, events: pd.DataF
     opp = form.rename(columns={"team_id": "opp_id", "team_yc10": "opp_yc10"})
     feats = feats.merge(opp, on=["fixture_id", "opp_id"], how="left")
     feats = feats.merge(_referee_form(matches, events, referees), on="fixture_id", how="left")
+    if with_extra:
+        feats = feats.merge(cards_extra_frame(feats), on=["fixture_id", "player_id"], how="left")
 
     starters = lineups[lineups["is_starter"].astype(bool)].groupby("fixture_id").size()
     ok = set(starters[starters == 22].index) & (set(events["fixture_id"].unique()) | upcoming)
@@ -169,13 +176,13 @@ def build_dataset(matches: pd.DataFrame, lineups: pd.DataFrame, events: pd.DataF
     for pos in ("F", "M", "D"):
         out[f"pos_{pos}"] = (out["position"] == pos).astype(int)
     out["is_starter"] = out["is_starter"].astype(int)
-    cols = META_COLUMNS + FEATURE_COLUMNS_V2 + [TARGET]
+    cols = META_COLUMNS + FEATURE_COLUMNS_V2 + extra_cols + [TARGET]
     return out[cols].sort_values(["match_date", "fixture_id", "player_id"]).reset_index(drop=True)
 
 
 def build_from_session(session: Session, leagues: Sequence[int], seasons: Sequence[int],
-                       finished_statuses: Iterable[str]) -> pd.DataFrame:
+                       finished_statuses: Iterable[str], with_extra: bool = False) -> pd.DataFrame:
     matches, lineups, events = load_raw(session, leagues, seasons, finished_statuses)
     referees = load_referees(session, matches["fixture_id"].tolist()) if not matches.empty else None
     stats = load_stats(session, matches["fixture_id"].tolist()) if not matches.empty else None
-    return build_dataset(matches, lineups, events, referees, stats=stats)
+    return build_dataset(matches, lineups, events, referees, stats=stats, with_extra=with_extra)

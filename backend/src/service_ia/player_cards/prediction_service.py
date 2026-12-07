@@ -85,7 +85,8 @@ def predict_upcoming(session: Session, bundle: dict, *, leagues: Iterable[int] =
     all_lineups = pd.concat([hist_lineups, up_lineups], ignore_index=True)
     referees = load_referees(session, matches["fixture_id"].tolist())
     stats = load_stats(session, hist_matches["fixture_id"].tolist()) if model_store.bundle_uses_stats(bundle) else None
-    frame = build_dataset(matches, all_lineups, hist_events, referees, upcoming_fixture_ids=ready_ids, stats=stats)
+    frame = build_dataset(matches, all_lineups, hist_events, referees, upcoming_fixture_ids=ready_ids, stats=stats,
+                          with_extra=model_store.bundle_uses_extra(bundle))
     frame = frame[frame["fixture_id"].isin(ready_ids)].copy()
     if frame.empty:
         return {"fixtures": len(ids), "predicted": 0, "skipped_same_lineup": 0, "no_lineup": len(ids)}
@@ -122,7 +123,7 @@ def dataset_for_training(session: Session, *, leagues: Iterable[int] = SCORER_HI
                          finished_statuses: Iterable[str] = FINISHED) -> pd.DataFrame:
     year = datetime.now(timezone.utc).year
     return build_from_session(session, list(leagues), list(range(year - HISTORY_SEASONS_BACK, year + 1)),
-                              finished_statuses)
+                              finished_statuses, with_extra=model_store.feature_set_name() == "v3")
 
 
 def settle_predictions(session: Session, finished_statuses: Iterable[str] = FINISHED) -> dict:
