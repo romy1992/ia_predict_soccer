@@ -82,7 +82,7 @@ class PointInTimeDatasetBuilder:
         if not home_row or not away_row:
             return {}
 
-        keys = set(home_row.keys()).union(set(away_row.keys()))
+        keys = sorted(set(home_row.keys()).union(away_row.keys()))
         features: dict[str, float] = {}
         for key in keys:
             if key == "id_team":

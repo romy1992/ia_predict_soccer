@@ -414,7 +414,7 @@ class FilterMarketService:
 
         converti = FilterMarketService._float_or_nan if keep_missing else FilterMarketService._safe_float
         features = {}
-        keys = set(mean_home.keys()).union(set(mean_away.keys()))
+        keys = sorted(set(mean_home.keys()).union(mean_away.keys()))
         for key in keys:
             if key == "id_team":
                 continue
