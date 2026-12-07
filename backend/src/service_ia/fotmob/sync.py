@@ -95,7 +95,7 @@ def _hash(lineup: ParsedLineup) -> str:
 def _fresh(session: Session, fixture_id: int, now: datetime, refresh_hours: int) -> bool:
     latest = session.execute(
         select(FotmobLineupSnapshot)
-        .where(FotmobLineupSnapshot.fixture_id == fixture_id)
+        .where(FotmobLineupSnapshot.fixture_id == fixture_id, FotmobLineupSnapshot.provider == "fotmob")
         .order_by(FotmobLineupSnapshot.fetched_at.desc())
     ).scalars().first()
     fetched = _utc(latest.fetched_at) if latest is not None else None

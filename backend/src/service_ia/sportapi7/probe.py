@@ -15,7 +15,6 @@ nessuna scrittura a DB. Controlla:
 
 from __future__ import annotations
 
-from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
 from typing import Any, Optional
 
@@ -32,26 +31,13 @@ from src.service_ia.sportapi7.client import (
     SportApi7QuotaError,
 )
 from src.service_ia.sportapi7.competitions import BY_LEAGUE, COMPETITIONS, Competition
+from src.service_ia.sportapi7.parse import Event, parse_events
 
 FINISHED = ("FT", "AET", "PEN")
 _FAR = timedelta(hours=36)
 _SLOT = timedelta(hours=3)
 _RECENT = timedelta(days=14)
 _SAMPLES = 5
-
-
-@dataclass
-class Event:
-    event_id: int
-    home: Optional[str]
-    away: Optional[str]
-    home_id: Optional[int]
-    away_id: Optional[int]
-    kickoff: datetime
-    status: Optional[str]
-
-    def label(self) -> str:
-        return f"{self.home} - {self.away}"
 
 
 class _Budget(Exception):
@@ -69,25 +55,6 @@ def _utc(value: Any) -> Optional[datetime]:
     else:
         return None
     return parsed.replace(tzinfo=timezone.utc) if parsed.tzinfo is None else parsed.astimezone(timezone.utc)
-
-
-def parse_events(payload: Any) -> list[Event]:
-    rows = payload.get("events") if isinstance(payload, dict) else None
-    events = []
-    for raw in rows if isinstance(rows, list) else []:
-        if not isinstance(raw, dict):
-            continue
-        stamp, event_id = raw.get("startTimestamp"), raw.get("id")
-        if not isinstance(stamp, (int, float)) or not isinstance(event_id, int):
-            continue
-        home, away = raw.get("homeTeam") or {}, raw.get("awayTeam") or {}
-        events.append(Event(
-            event_id=event_id, home=home.get("name"), away=away.get("name"),
-            home_id=home.get("id"), away_id=away.get("id"),
-            kickoff=datetime.fromtimestamp(stamp, timezone.utc),
-            status=(raw.get("status") or {}).get("type"),
-        ))
-    return events
 
 
 def describe_lineup(payload: Any) -> dict[str, Any]:

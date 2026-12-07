@@ -23,6 +23,7 @@ class ParsedPlayer:
     expected_return: Optional[str] = None
     expected_return_date: Optional[str] = None
     return_certainty: Optional[str] = None
+    short_name: Optional[str] = None  # SportAPI7 "L. Martínez"
 
 
 @dataclass

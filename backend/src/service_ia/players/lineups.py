@@ -48,11 +48,11 @@ def _ids_by_api(session: Session, api_ids: list[int]) -> dict[int, dict[str, Any
     }
 
 
-def _ids_by_fotmob(session: Session, fotmob_ids: list[Any]) -> dict[str, dict[str, Any]]:
+def _ids_by_provider(session: Session, provider: str, fotmob_ids: list[Any]) -> dict[str, dict[str, Any]]:
     if not fotmob_ids:
         return {}
     links = session.execute(select(PlayerProviderLink).where(
-        PlayerProviderLink.provider == ids.FOTMOB, PlayerProviderLink.provider_player_id.in_([str(i) for i in fotmob_ids])
+        PlayerProviderLink.provider == provider, PlayerProviderLink.provider_player_id.in_([str(i) for i in fotmob_ids])
     )).scalars().all()
     identity_ids = [int(link.identity_id) for link in links]
     api = session.execute(select(PlayerProviderLink).where(
@@ -84,7 +84,9 @@ def _predicted_payload(session: Session, fixture_id: int, snapshot: FotmobLineup
     players = list(session.execute(
         select(FotmobLineupPlayer).where(FotmobLineupPlayer.snapshot_id == snapshot.id)
     ).scalars())
-    fotmob_maps = _ids_by_fotmob(session, [p.fotmob_player_id for p in players if p.fotmob_player_id is not None])
+    provider = snapshot.provider or ids.FOTMOB
+    fotmob_maps = _ids_by_provider(session, provider,
+                                   [p.fotmob_player_id for p in players if p.fotmob_player_id is not None])
     teams = {
         "home": {"team_api_id": snapshot.home_team_id, "formation": snapshot.home_formation, "starters": [], "bench": [],
                  "unavailable": []},
@@ -104,7 +106,8 @@ def _predicted_payload(session: Session, fixture_id: int, snapshot: FotmobLineup
             confidence = known["confidence"]
         side[key[p.role]].append({
             "name": p.name, "position": p.historical_position, "api_sports_id": int(api_id) if api_id is not None else None,
-            "fotmob_id": p.fotmob_player_id, "identity_id": known.get("identity_id"),
+            "fotmob_id": p.fotmob_player_id if provider == ids.FOTMOB else None,
+            "provider_player_id": p.fotmob_player_id, "identity_id": known.get("identity_id"),
             "status": {"starter": "starter", "bench": "bench", "unavailable": "unavailable"}[p.role],
             "mapped": api_id is not None, "method": method, "confidence": confidence,
             "shirt_number": p.shirt_number, "map_method": p.map_method,
@@ -113,7 +116,7 @@ def _predicted_payload(session: Session, fixture_id: int, snapshot: FotmobLineup
                         if p.role == "unavailable" else None),
         })
     unmapped = sum(1 for t in teams.values() for q in t["starters"] if q["api_sports_id"] is None)
-    return {"fixture_id": fixture_id, "lineup_type": snapshot.lineup_type or "predicted", "source": "fotmob",
+    return {"fixture_id": fixture_id, "lineup_type": snapshot.lineup_type or "predicted", "source": provider,
             "reliability": snapshot.reliability, "unmapped_starters": unmapped, "fetched_at": snapshot.fetched_at.isoformat() if snapshot.fetched_at else None,
             "teams": [teams["home"], teams["away"]]}
 
@@ -151,6 +154,7 @@ def learn_from_official(session: Session, fixture_id: int) -> dict[str, int]:
     report = {"confirmed": 0, "eliminated": 0, "unresolved": 0}
     if len(official) != 22 or snapshot is None:
         return report
+    provider = snapshot.provider or ids.FOTMOB
     starters = list(session.execute(select(FotmobLineupPlayer).where(
         FotmobLineupPlayer.snapshot_id == snapshot.id, FotmobLineupPlayer.role == "starter")).scalars())
     for side, team_id in (("home", snapshot.home_team_id), ("away", snapshot.away_team_id)):
@@ -162,17 +166,17 @@ def learn_from_official(session: Session, fixture_id: int) -> dict[str, int]:
             if p.api_player_id is not None and int(p.api_player_id) in official_team:
                 matched.add(int(p.api_player_id))
                 if p.fotmob_player_id is not None:
-                    ids.link_fotmob_to_api(session, fotmob_id=p.fotmob_player_id, fotmob_name=p.name,
-                                           api_player_id=int(p.api_player_id), method=p.map_method or "exact_name",
-                                           source="official_confirm")
+                    ids.link_to_api(session, provider=provider, provider_id=p.fotmob_player_id, name=p.name,
+                                    api_player_id=int(p.api_player_id), method=p.map_method or "exact_name",
+                                    source="official_confirm")
                     report["confirmed"] += 1
             elif p.api_player_id is None:
                 missing.append(p)
         free = [r for pid, r in official_team.items() if pid not in matched]
         if len(missing) == 1 and len(free) == 1 and missing[0].fotmob_player_id is not None:
-            ids.link_fotmob_to_api(session, fotmob_id=missing[0].fotmob_player_id, fotmob_name=missing[0].name,
-                                   api_player_id=int(free[0].player_id), method="official_elimination",
-                                   source="official_confirm")
+            ids.link_to_api(session, provider=provider, provider_id=missing[0].fotmob_player_id, name=missing[0].name,
+                            api_player_id=int(free[0].player_id), method="official_elimination",
+                            source="official_confirm")
             report["eliminated"] += 1
         elif missing:
             report["unresolved"] += len(missing)

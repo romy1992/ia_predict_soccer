@@ -165,6 +165,10 @@ class AppConfig:
     sportapi7_probe_hour: int = 7
     sportapi7_probe_minute: int = 15
     sportapi7_probe_max_requests: int = 25
+    sportapi7_lineup_interval_minutes: int = 240
+    sportapi7_horizon_hours: int = 36
+    sportapi7_max_requests_per_run: int = 80
+    sportapi7_refresh_hours: int = 6
 
 
 def load_app_config() -> AppConfig:
@@ -211,6 +215,10 @@ def load_app_config() -> AppConfig:
     sportapi7_probe_hour = _int_env("SPORTAPI7_PROBE_HOUR", default=7)
     sportapi7_probe_minute = _int_env("SPORTAPI7_PROBE_MINUTE", default=15)
     sportapi7_probe_max_requests = _int_env("SPORTAPI7_PROBE_MAX_REQUESTS", default=25)
+    sportapi7_lineup_interval_minutes = _int_env("SPORTAPI7_LINEUP_INTERVAL_MINUTES", default=240)
+    sportapi7_horizon_hours = _int_env("SPORTAPI7_HORIZON_HOURS", default=36)
+    sportapi7_max_requests_per_run = _int_env("SPORTAPI7_MAX_REQUESTS_PER_RUN", default=80)
+    sportapi7_refresh_hours = _int_env("SPORTAPI7_REFRESH_HOURS", default=6)
     database_url = os.environ.get("DATABASE_URL", DEFAULT_DATABASE_URL).strip()
     database_schema = os.environ.get("DATABASE_SCHEMA", DEFAULT_DATABASE_SCHEMA).strip() or DEFAULT_DATABASE_SCHEMA
 
@@ -252,5 +260,9 @@ def load_app_config() -> AppConfig:
         sportapi7_probe_hour=sportapi7_probe_hour,
         sportapi7_probe_minute=sportapi7_probe_minute,
         sportapi7_probe_max_requests=sportapi7_probe_max_requests,
+        sportapi7_lineup_interval_minutes=sportapi7_lineup_interval_minutes,
+        sportapi7_horizon_hours=sportapi7_horizon_hours,
+        sportapi7_max_requests_per_run=sportapi7_max_requests_per_run,
+        sportapi7_refresh_hours=sportapi7_refresh_hours,
     )
 

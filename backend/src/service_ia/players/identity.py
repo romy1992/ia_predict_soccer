@@ -25,7 +25,8 @@ logger = logging.getLogger(__name__)
 
 API = "api_sports"
 FOTMOB = "fotmob"
-PROVIDERS = (API, FOTMOB)
+SPORTAPI7 = "sportapi7"
+PROVIDERS = (API, FOTMOB, SPORTAPI7)
 PROTECTED_METHODS = frozenset({"manual", "external_project"})
 METHOD_CONFIDENCE = {
     "provider_id": 1.0, "manual": 1.0, "external_project": 0.95, "exact_name": 0.9, "name_tokens": 0.85,
@@ -179,20 +180,34 @@ def link_fotmob_to_api(session: Session, *, fotmob_id: Any, fotmob_name: Optiona
     """Salva il collegamento FotMob -> API-Sports gia' trovato (per nome o per eliminazione)."""
     if fotmob_id is None:
         return "no_fotmob_id"
-    identity = session.get(PlayerIdentity, get_link(session, API, api_player_id).identity_id) \
-        if get_link(session, API, api_player_id) is not None else None
+    return link_to_api(session, provider=FOTMOB, provider_id=fotmob_id, name=fotmob_name,
+                       api_player_id=api_player_id, method=method, source=source, team_name=team_name)
+
+
+def link_to_api(session: Session, *, provider: str, provider_id: Any, name: Optional[str], api_player_id: int,
+                method: str, source: str, team_name: Optional[str] = None) -> str:
+    """Salva il collegamento provider -> API-Sports gia' trovato (per nome o per eliminazione)."""
+    if provider_id is None:
+        return "no_provider_id"
+    api_link = get_link(session, API, api_player_id)
+    identity = session.get(PlayerIdentity, api_link.identity_id) if api_link is not None else None
     if identity is None:
-        identity = ensure_api_identity(session, int(api_player_id), fotmob_name or f"API {api_player_id}")
-    _, status = link_provider(session, identity_id=int(identity.id), provider=FOTMOB, provider_id=fotmob_id,
-                              name=fotmob_name, method=method, source=source, team_name=team_name)
+        identity = ensure_api_identity(session, int(api_player_id), name or f"API {api_player_id}")
+    _, status = link_provider(session, identity_id=int(identity.id), provider=provider, provider_id=provider_id,
+                              name=name, method=method, source=source, team_name=team_name)
     return status
 
 
 def api_id_for_fotmob(session: Session, fotmob_id: Any) -> Optional[int]:
     """ID API-Sports gia' noto per un giocatore FotMob (collegamento salvato), oppure None."""
-    if fotmob_id is None:
+    return api_id_for(session, FOTMOB, fotmob_id)
+
+
+def api_id_for(session: Session, provider: str, provider_id: Any) -> Optional[int]:
+    """ID API-Sports gia' noto per un giocatore del provider (collegamento salvato), oppure None."""
+    if provider_id is None:
         return None
-    link = get_link(session, FOTMOB, fotmob_id)
+    link = get_link(session, provider, provider_id)
     if link is None:
         return None
     api = next((item for item in _links_of(session, int(link.identity_id)) if item.provider == API), None)

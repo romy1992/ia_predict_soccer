@@ -141,6 +141,7 @@ from src.jobs.scheduler import (
     run_official_prediction_capture,
     run_closing_odds_capture,
     run_fotmob_predicted_lineups,
+    run_sportapi7_predicted_lineups,
     run_sportapi7_probe,
     run_player_cards_predictions,
     run_player_cards_training,
@@ -1358,6 +1359,18 @@ def trigger_fotmob_predicted_lineups(payload: JobScorerRequest, background_tasks
     return JobResponse(
         queued=False, message="FotMob predicted lineups job completed", details=run_fotmob_predicted_lineups()
     )
+
+
+@app.post("/jobs/sportapi7-predicted-lineups", response_model=JobResponse)
+def trigger_sportapi7_predicted_lineups(payload: JobScorerRequest, background_tasks: BackgroundTasks) -> JobResponse:
+    """"Esegui ora" del job delle formazioni probabili SportAPI7."""
+    if payload.async_run:
+        row = JobHistory().queue_job(job_type="sportapi7_predicted_lineups", params={})
+        background_tasks.add_task(run_sportapi7_predicted_lineups, job_id=row["job_id"])
+        return JobResponse(queued=True, message="SportAPI7 predicted lineups job queued",
+                           details={"job_id": row["job_id"]})
+    return JobResponse(queued=False, message="SportAPI7 predicted lineups job completed",
+                       details=run_sportapi7_predicted_lineups())
 
 
 @app.post("/jobs/sportapi7-probe", response_model=JobResponse)

@@ -100,13 +100,14 @@ class TestBuildSchedulerJobsSeparation(unittest.TestCase):
                 "player_cards_predictions",
                 "player_cards_training",
                 "fotmob_predicted_lineups",
+                "sportapi7_predicted_lineups",
                 "sportapi7_probe",
             },
         )
 
     def test_build_scheduler_uses_default_config_when_none_given(self):
         sched = scheduler_module.build_scheduler()
-        self.assertEqual(len(sched.get_jobs()), 18)
+        self.assertEqual(len(sched.get_jobs()), 19)
 
 
 class TestMaxInstancesAndCoalesce(unittest.TestCase):
@@ -116,7 +117,7 @@ class TestMaxInstancesAndCoalesce(unittest.TestCase):
     def test_every_job_has_max_instances_one_and_coalesce_true(self):
         sched = scheduler_module.build_scheduler(cfg=_cfg())
         jobs = sched.get_jobs()
-        self.assertEqual(len(jobs), 18)
+        self.assertEqual(len(jobs), 19)
         for job in jobs:
             self.assertEqual(job.max_instances, 1, f"{job.id} deve avere max_instances=1")
             self.assertTrue(job.coalesce, f"{job.id} deve avere coalesce=True")

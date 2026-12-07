@@ -319,13 +319,32 @@ JOB_DEFINITIONS: dict[str, dict[str, Any]] = {
             "(prime 5 leghe e coppe europee gia' a DB), le valida e le salva come snapshot. Solo se i controlli "
             "passano calcola una previsione iniziale di marcatori e ammoniti con il modello gia' in production. "
             "Non sostituisce le formazioni ufficiali API-Sports e non cambia i pesi del modello. "
-            "Richiede RAPIDAPI_KEY (RapidAPI, non la quota API-Sports)."
+            "Richiede RAPIDAPI_KEY (RapidAPI, non la quota API-Sports). Sostituito da \"Formazioni probabili "
+            "SportAPI7\": spento di default, da eliminare."
         ),
-        "default_enabled": True,
+        "default_enabled": False,
         "calls_api_sports": False,
         "schedule_kind": "daily",
         "job_history_type": "fotmob_predicted_lineups",
         "cfg_fields": {"hour": "fotmob_lineup_hour", "minute": "fotmob_lineup_minute"},
+        "run_all_priority": 999,
+        "run_all_included": False,
+    },
+    "sportapi7_predicted_lineups": {
+        "label": "Formazioni probabili SportAPI7",
+        "description": (
+            "Ogni 4 ore recupera da SportAPI7 le formazioni delle partite delle prossime 36 ore (prime 5 leghe e "
+            "coppe europee gia' a DB): probabili e, a ridosso del via, ufficiali. Abbina squadre e partite (una "
+            "volta, poi per ID), poi i giocatori (collegamento salvato, nome breve, nome completo), valida e "
+            "salva lo snapshot. Solo se i controlli passano calcola una previsione iniziale di marcatori e "
+            "ammoniti con il modello gia' in production. Non sostituisce le formazioni ufficiali API-Sports. "
+            "Al massimo 80 chiamate per giro. Richiede RAPIDAPI_KEY con il piano SportAPI7."
+        ),
+        "default_enabled": True,
+        "calls_api_sports": False,
+        "schedule_kind": "interval_minutes",
+        "job_history_type": "sportapi7_predicted_lineups",
+        "cfg_fields": {"interval_minutes": "sportapi7_lineup_interval_minutes"},
         "run_all_priority": 999,
         "run_all_included": False,
     },

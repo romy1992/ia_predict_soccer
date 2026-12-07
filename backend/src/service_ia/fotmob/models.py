@@ -26,7 +26,8 @@ class FotmobLineupSnapshot(Base):
 
     id = Column(Integer, primary_key=True, autoincrement=True)
     fixture_id = Column(Integer, nullable=True, index=True)
-    fotmob_match_id = Column(Integer, nullable=False, index=True)
+    fotmob_match_id = Column(Integer, nullable=False, index=True)  # ID partita del provider
+    provider = Column(String, nullable=False, default="fotmob", server_default="fotmob", index=True)
     lineup_type = Column(String, nullable=False)
     source = Column(String, nullable=True)
     fetched_at = Column(DateTime(timezone=True), nullable=False, index=True)
