@@ -27,7 +27,13 @@ from src.ml.evaluation.probability_metrics import (
     temporal_oof_probabilities,
 )
 from src.ml.calibration.calibration_service import CalibrationService
-from src.ml.validation.temporal_split import expanding_window_splits
+from src.ml.evaluation.same_fold_gate import SameFoldGatePolicy, compare_on_same_folds
+from src.ml.validation.promotion_cv import (
+    PROMOTION_CV_STRATIFIED_SHUFFLE,
+    resolve_promotion_cv,
+    stratified_shuffle_splits,
+    temporal_expanding_splits,
+)
 from src.service_ia.pre_processing.feature_selection import FeatureSelectionService
 from src.service_ia.training.market_service.filter_market_service import FilterMarketService
 from src.service_ia.training.model_paths import destination_subdir
@@ -49,22 +55,31 @@ class MarketTrainResult:
     estimator: Optional[Any] = None
 
 
-def _build_temporal_cv(df: pd.DataFrame) -> Optional[list[tuple[list[int], list[int]]]]:
-    if df.empty or "prediction_at" not in df.columns:
+def _build_temporal_cv(
+    df: pd.DataFrame, promotion_cv: Optional[str] = None
+) -> Optional[list[tuple[list[int], list[int]]]]:
+    """Fold di validazione per ricerca iperparametri, selezione del champion e
+    gate. `promotion_cv` (default dall'impostazione/env `PROMOTION_CV`, cioe'
+    "temporal"): fold espansivi per `prediction_at` (data della partita), gli
+    indici sono posizioni di riga di `df` (che il chiamante ha gia' ordinato
+    per data) e nessun training contiene righe non precedenti al test. Con
+    "stratified_shuffle" il vecchio schema mescolato, solo per confronto."""
+    if df.empty:
         return None
 
-    min_train = max(30, int(len(df) * 0.45))
-    min_valid = max(10, int(len(df) * 0.1))
-    splits = expanding_window_splits(
-        frame=df,
-        time_col="prediction_at",
-        n_splits=5,
-        min_train_size=min_train,
-        min_valid_size=min_valid,
-    )
-    if not splits:
+    if resolve_promotion_cv(promotion_cv) == PROMOTION_CV_STRATIFIED_SHUFFLE:
+        if "y" not in df.columns:
+            return None
+        raw = stratified_shuffle_splits(df["y"].to_numpy(), n_splits=5)
+        return [(tr.tolist(), te.tolist()) for tr, te in raw] or None
+
+    if "prediction_at" not in df.columns:
         return None
-    return splits
+
+    raw = temporal_expanding_splits(df["prediction_at"], n_splits=5)
+    if not raw:
+        return None
+    return [(tr.tolist(), te.tolist()) for tr, te in raw]
 
 
 def _filter_valid_splits(y: pd.Series, splits: list[tuple[list[int], list[int]]]) -> list[tuple[list[int], list[int]]]:
@@ -78,6 +93,64 @@ def _filter_valid_splits(y: pd.Series, splits: list[tuple[list[int], list[int]]]
             continue
         valid_splits.append((train_idx, valid_idx))
     return valid_splits
+
+
+def _production_for_comparison(market: str) -> dict[str, Any]:
+    """Modello in uso (stage production) per il confronto sugli stessi fold.
+    Mai solleva: se non e' disponibile dice perche' (`reason`)."""
+    try:
+        from src.service_ia.training.model_paths import load_expert_estimator
+        from src.service_ia.training.model_registry import ModelRegistry
+
+        run = ModelRegistry().get_production(market=market)
+        if run is None:
+            return {"reason": "nessun modello in produzione per il mercato"}
+        columns = list(run.get("feature_names") or [])
+        if not columns:
+            return {"run_id": run.get("run_id"), "reason": "la production non ha feature_names registrate"}
+        return {
+            "run_id": run.get("run_id"),
+            "estimator": load_expert_estimator(run.get("model_path")),
+            "columns": columns,
+            "reason": None,
+        }
+    except Exception as exc:  # il gate degrada a "non eseguibile", mai blocca il training
+        return {"reason": f"production non caricabile: {exc}"}
+
+
+def _same_fold_gate_for_market(
+    market: str,
+    X: pd.DataFrame,
+    y: pd.Series,
+    cv_splits: list[tuple[list[int], list[int]]],
+    candidate_estimator: Any,
+    cv_mode: str,
+) -> dict[str, Any]:
+    """Candidato e production riaddestrati sugli STESSI fold, confrontati
+    (log loss, Brier, ECE) e col mercato senza margine dove le quote ci sono.
+    Va chiamata PRIMA di salvare: il file della production potrebbe avere la
+    stessa chiave del candidato e verrebbe sovrascritto."""
+    prod = _production_for_comparison(market)
+    columns = prod.get("columns")
+    reason = prod.get("reason")
+    estimator = prod.get("estimator")
+    if estimator is not None:
+        missing = [c for c in columns if c not in X.columns]
+        if missing:
+            estimator, reason = None, f"la production usa feature assenti dal dataset attuale: {missing[:5]}"
+    return compare_on_same_folds(
+        market=market,
+        X=X,
+        y=y,
+        splits=cv_splits,
+        candidate_estimator=candidate_estimator,
+        production_estimator=estimator,
+        production_columns=columns if estimator is not None else None,
+        production_run_id=prod.get("run_id"),
+        production_unavailable_reason=reason,
+        cv_mode=cv_mode,
+        policy=SameFoldGatePolicy(),
+    )
 
 
 def _safe_float(v: Any) -> float:
@@ -550,7 +623,7 @@ def train_market(
             details={"reason": "all feature columns removed"},
         )
 
-    raw_splits = _build_temporal_cv(df)
+    raw_splits = _build_temporal_cv(df, promotion_cv=resolve_promotion_cv())
     if raw_splits is None:
         return MarketTrainResult(
             market=market,
@@ -622,6 +695,22 @@ def train_market(
     except Exception as calibration_exc:
         calibration_payload.update({"error": str(calibration_exc)})
 
+    promotion_cv_mode = resolve_promotion_cv()
+    same_fold_gate: Optional[dict[str, Any]] = None
+    if save_model:
+        try:
+            same_fold_gate = _same_fold_gate_for_market(
+                market=market,
+                X=X,
+                y=y,
+                cv_splits=cv_splits,
+                candidate_estimator=champion_estimator,
+                cv_mode=promotion_cv_mode,
+            )
+        except Exception as gate_exc:
+            logging.exception("Confronto sugli stessi fold non eseguito per %s", market)
+            same_fold_gate = {"cv": promotion_cv_mode, "passed": None, "reasons": [f"errore: {gate_exc}"]}
+
     if save_model:
         champion_prob_metrics = champion_payload.get("probability_metrics") or {}
         sotto = destination_subdir(market)
@@ -654,6 +743,8 @@ def train_market(
                 "pre_calibration_brier": ((calibration_payload.get("pre_metrics") or {}).get("brier") if calibration_payload.get("pre_metrics") else None),
                 "post_calibration_brier": ((calibration_payload.get("post_metrics") or {}).get("brier") if calibration_payload.get("post_metrics") else None),
                 "model_family": champion_name,
+                "promotion_cv": promotion_cv_mode,
+                "same_fold_gate": same_fold_gate,
                 "rows": len(df),
                 "selected_features_count": len(champion_selected_features),
             },
@@ -680,7 +771,9 @@ def train_market(
         best_cv_f1=champion_payload["best_cv_f1"],
         selected_features=champion_selected_features,
         details={
-            "cv_strategy": "expanding_window",
+            "cv_strategy": "expanding_window" if promotion_cv_mode == "temporal" else promotion_cv_mode,
+            "promotion_cv": promotion_cv_mode,
+            "same_fold_gate": same_fold_gate,
             "cv_folds": len(cv_splits),
             "selection_method": selection_method,
             "selection_in_pipeline": True,

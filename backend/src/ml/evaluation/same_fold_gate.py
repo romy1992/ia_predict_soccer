@@ -1,0 +1,249 @@
+"""Gate di promozione sugli STESSI fold temporali.
+
+Il confronto storico candidato/produzione leggeva due `selection_score`
+salvati da run diversi (dati, finestre e fold diversi): non e' un confronto.
+Qui candidato e modello in uso vengono RIADDESTRATI (ricetta clonata, non
+l'artefatto gia' addestrato su tutta la storia, che sarebbe in vantaggio
+sui fold passati) sullo stesso training di ogni fold e valutati sullo stesso
+test: log loss, Brier, ECE. Dove le quote ci sono si aggiunge la
+probabilita' del mercato senza margine (`prob_norm_*` di FilterMarketService).
+
+Modulo senza accesso a DB/bucket: riceve gli stimatori e i dati.
+"""
+from __future__ import annotations
+
+from dataclasses import dataclass
+from typing import Any, Optional, Sequence
+
+import numpy as np
+import pandas as pd
+from joblib import parallel_backend
+from sklearn.base import clone
+
+from src.ml.evaluation.probability_metrics import compute_probability_metrics
+
+# Colonna (di X, prodotta da FilterMarketService._extract_per_outcome_odds_features)
+# con la probabilita' del mercato senza margine dell'esito POSITIVO del target.
+MARKET_FAIR_PROB_COLUMN: dict[str, str] = {
+    "h2h": "prob_norm_home",
+    "goal_no_goal": "prob_norm_goal",
+    "under_over_1_5": "prob_norm_over_1_5",
+    "under_over_2_5": "prob_norm_over_2_5",
+    "under_over_3_5": "prob_norm_over_3_5",
+    "under_over_4_5": "prob_norm_over_4_5",
+}
+
+# Mercati dove il confronto NON e' possibile, col motivo (scritto nel rapporto).
+MARKET_NOT_COMPARABLE_REASON: dict[str, str] = {
+    "dc": "1X e' uno dei tre esiti sovrapposti (1X/12/X2): dalle sole quote DC non si ricava una probabilita' senza margine dell'evento",
+    "corners": "il target e' una soglia fissa (>=10 corner) che non coincide con una linea quotata garantita",
+    "cards": "il target e' una soglia fissa (>=5 cartellini) che non coincide con una linea quotata garantita",
+}
+
+MIN_MARKET_COVERAGE = 0.5  # quota minima di righe di test con probabilita' di mercato valida
+
+
+@dataclass(frozen=True)
+class SameFoldGatePolicy:
+    """Il candidato passa contro il modello in uso se, sulle stesse righe di
+    test: log loss non peggiore (di piu' di `max_log_loss_worsening`), Brier
+    non peggiore (di piu' di `max_brier_worsening`), ECE non peggiore di piu'
+    di `max_ece_worsening` (l'ECE e' rumoroso: tolleranza assoluta; non blocca
+    se il log loss migliora di almeno `ece_waived_if_log_loss_gain`).
+    `require_beat_market=True` aggiunge: log loss migliore del mercato senza
+    margine, quando il mercato e' confrontabile (default False: oggi nessun
+    modello batte il mercato su 1X2, il blocco fermerebbe ogni promozione)."""
+
+    max_log_loss_worsening: float = 0.0
+    max_brier_worsening: float = 0.0
+    max_ece_worsening: float = 0.01
+    # L'ECE di un predittore quasi costante e' bassa per costruzione e rumorosa
+    # su fold piccoli: un peggioramento di ECE non blocca se il log loss
+    # migliora almeno di tanto.
+    ece_waived_if_log_loss_gain: float = 0.01
+    require_beat_market: bool = False
+    n_bins: int = 10
+
+
+def _class1(values) -> np.ndarray:
+    arr = np.asarray(values, dtype=float)
+    if arr.ndim == 1:
+        return arr
+    if arr.shape[1] == 1:
+        return arr[:, 0]
+    return arr[:, -1]
+
+
+def fold_probabilities(
+    estimator: Any,
+    X: pd.DataFrame,
+    y: pd.Series,
+    splits: Sequence[tuple[Sequence[int], Sequence[int]]],
+    columns: Optional[Sequence[str]] = None,
+) -> pd.DataFrame:
+    """Riaddestra un clone su ogni training e predice il test: colonne
+    fold, index (posizione in X), probability, y_true."""
+    Xc = X[list(columns)] if columns else X
+    frames = []
+    for fold, (train_idx, test_idx) in enumerate(splits):
+        train_idx = list(train_idx)
+        test_idx = list(test_idx)
+        if not train_idx or not test_idx or y.iloc[train_idx].nunique() < 2:
+            continue
+        model = clone(estimator)
+        with parallel_backend("threading", n_jobs=-1):
+            model.fit(Xc.iloc[train_idx], y.iloc[train_idx])
+        p1 = _class1(model.predict_proba(Xc.iloc[test_idx]))
+        frames.append(
+            pd.DataFrame(
+                {
+                    "fold": fold,
+                    "index": test_idx,
+                    "probability": p1,
+                    "y_true": y.iloc[test_idx].astype(int).to_numpy(),
+                }
+            )
+        )
+    if not frames:
+        return pd.DataFrame(columns=["fold", "index", "probability", "y_true"])
+    return pd.concat(frames, ignore_index=True)
+
+
+def market_fair_probability(X: pd.DataFrame, market: str) -> tuple[Optional[pd.Series], Optional[str]]:
+    """(serie di probabilita' senza margine per riga di X, None) oppure
+    (None, motivo per cui il confronto non e' possibile)."""
+    if market in MARKET_NOT_COMPARABLE_REASON:
+        return None, MARKET_NOT_COMPARABLE_REASON[market]
+    column = MARKET_FAIR_PROB_COLUMN.get(market)
+    if column is None:
+        return None, f"nessuna mappatura quote->probabilita' per il mercato {market}"
+    if column not in X.columns:
+        return None, f"colonna {column} assente dal dataset (quote per esito non disponibili)"
+    p = pd.to_numeric(X[column], errors="coerce")
+    p = p.where((p > 0.0) & (p < 1.0))  # 0 = quota assente (fillna(0) del training)
+    if p.notna().sum() == 0:
+        return None, f"nessuna riga con {column} valida"
+    return p, None
+
+
+def _pooled(frame: pd.DataFrame, prob_col: str, n_bins: int) -> dict[str, Any]:
+    m = compute_probability_metrics(frame["y_true"].to_numpy(), frame[prob_col].to_numpy(), n_bins=n_bins)
+    return {k: m[k] for k in ("log_loss", "brier", "ece", "auc", "sample_size")}
+
+
+def _per_fold(frame: pd.DataFrame, prob_col: str, n_bins: int) -> list[dict[str, Any]]:
+    rows = []
+    for fold, chunk in frame.groupby("fold"):
+        m = _pooled(chunk, prob_col, n_bins)
+        m["fold"] = int(fold)
+        rows.append(m)
+    return rows
+
+
+def compare_on_same_folds(
+    *,
+    market: str,
+    X: pd.DataFrame,
+    y: pd.Series,
+    splits: Sequence[tuple[Sequence[int], Sequence[int]]],
+    candidate_estimator: Any,
+    candidate_columns: Optional[Sequence[str]] = None,
+    production_estimator: Any = None,
+    production_columns: Optional[Sequence[str]] = None,
+    production_run_id: Optional[str] = None,
+    production_unavailable_reason: Optional[str] = None,
+    cv_mode: str = "temporal",
+    policy: SameFoldGatePolicy = SameFoldGatePolicy(),
+) -> dict[str, Any]:
+    """Esito serializzabile. `passed`: True/False; None = confronto non
+    eseguibile (nessuna produzione, o produzione non valutabile) e in quel
+    caso `reasons` dice perche': il chiamante non deve inventare un verdetto."""
+    result: dict[str, Any] = {
+        "cv": cv_mode,
+        "n_folds": 0,
+        "rows_evaluated": 0,
+        "production_run_id": production_run_id,
+        "candidate": None,
+        "production": None,
+        "market": None,
+        "market_comparison_reason": None,
+        "delta_vs_production": None,
+        "folds_candidate_better_log_loss": None,
+        "passed": None,
+        "reasons": [],
+    }
+
+    cand = fold_probabilities(candidate_estimator, X, y, splits, candidate_columns)
+    if cand.empty:
+        result["reasons"].append("nessun fold valido per il candidato")
+        return result
+    cand = cand.rename(columns={"probability": "p_candidate"})
+    result["n_folds"] = int(cand["fold"].nunique())
+    result["rows_evaluated"] = int(len(cand))
+    result["candidate"] = {
+        "pooled": _pooled(cand, "p_candidate", policy.n_bins),
+        "per_fold": _per_fold(cand, "p_candidate", policy.n_bins),
+    }
+
+    frame = cand
+    if production_estimator is None:
+        result["reasons"].append(production_unavailable_reason or "nessun modello in uso con cui confrontare")
+    else:
+        prod = fold_probabilities(production_estimator, X, y, splits, production_columns)
+        if prod.empty:
+            result["reasons"].append("nessun fold valido per il modello in uso")
+        else:
+            prod = prod.rename(columns={"probability": "p_production"})[["fold", "index", "p_production"]]
+            frame = cand.merge(prod, on=["fold", "index"], how="inner")
+            result["rows_evaluated"] = int(len(frame))
+            # Candidato e produzione rivalutati sulle SOLE righe comuni.
+            result["candidate"] = {
+                "pooled": _pooled(frame, "p_candidate", policy.n_bins),
+                "per_fold": _per_fold(frame, "p_candidate", policy.n_bins),
+            }
+            result["production"] = {
+                "pooled": _pooled(frame, "p_production", policy.n_bins),
+                "per_fold": _per_fold(frame, "p_production", policy.n_bins),
+            }
+            c, p = result["candidate"]["pooled"], result["production"]["pooled"]
+            delta = {k: float(c[k] - p[k]) for k in ("log_loss", "brier", "ece")}
+            result["delta_vs_production"] = delta  # negativo = candidato migliore
+            better = sum(
+                1 for cf, pf in zip(result["candidate"]["per_fold"], result["production"]["per_fold"])
+                if cf["log_loss"] < pf["log_loss"]
+            )
+            result["folds_candidate_better_log_loss"] = f"{better}/{len(result['candidate']['per_fold'])}"
+            reasons = []
+            if delta["log_loss"] > policy.max_log_loss_worsening:
+                reasons.append(f"log loss peggiore del modello in uso ({delta['log_loss']:+.4f})")
+            if delta["brier"] > policy.max_brier_worsening:
+                reasons.append(f"Brier peggiore del modello in uso ({delta['brier']:+.4f})")
+            if delta["ece"] > policy.max_ece_worsening and -delta["log_loss"] < policy.ece_waived_if_log_loss_gain:
+                reasons.append(f"ECE peggiore del modello in uso ({delta['ece']:+.4f})")
+            result["passed"] = not reasons
+            result["reasons"].extend(reasons)
+
+    # --- mercato senza margine (stesse righe di test) ---
+    fair, why_not = market_fair_probability(X, market)
+    if fair is not None:
+        frame = frame.assign(p_market=fair.iloc[frame["index"].to_numpy()].to_numpy())
+        valid = frame.dropna(subset=["p_market"])
+        coverage = len(valid) / max(1, len(frame))
+        if coverage < MIN_MARKET_COVERAGE:
+            why_not = f"quote valide solo sul {coverage:.0%} delle righe di test (minimo {MIN_MARKET_COVERAGE:.0%})"
+        else:
+            mk = {
+                "rows": int(len(valid)),
+                "coverage": float(coverage),
+                "market": _pooled(valid, "p_market", policy.n_bins),
+                "candidate": _pooled(valid, "p_candidate", policy.n_bins),
+            }
+            if "p_production" in valid.columns:
+                mk["production"] = _pooled(valid, "p_production", policy.n_bins)
+            mk["candidate_beats_market_log_loss"] = bool(mk["candidate"]["log_loss"] < mk["market"]["log_loss"])
+            result["market"] = mk
+            if policy.require_beat_market and not mk["candidate_beats_market_log_loss"]:
+                result["reasons"].append("log loss non migliore del mercato senza margine")
+                result["passed"] = False if result["passed"] is not None else False
+    result["market_comparison_reason"] = why_not
+    return result

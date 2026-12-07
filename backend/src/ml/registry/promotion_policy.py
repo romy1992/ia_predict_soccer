@@ -126,6 +126,12 @@ class PromotionPolicy:
     gate: PromotionGateThresholds = field(default_factory=PromotionGateThresholds)
     min_improvement_over_production: float = 0.0
     allow_promotion_without_production_baseline: bool = True
+    # Se True, un candidato SENZA confronto sugli stessi fold temporali
+    # (`metrics["same_fold_gate"]`, scritto da train_multi_market) non puo'
+    # sostituire una production esistente. Default False: i trainer che non
+    # producono ancora il confronto (market_1x2, totals, btts, scorer...)
+    # ricadono sul vecchio confronto di score, ma dichiarato nel `method`.
+    require_same_fold_comparison: bool = False
 
 
 DEFAULT_PROMOTION_POLICY = PromotionPolicy()
@@ -268,6 +274,7 @@ def compare_candidate_to_production(
     candidate_metrics: Optional[dict[str, Any]],
     production_metrics: Optional[dict[str, Any]],
     policy: PromotionPolicy = DEFAULT_PROMOTION_POLICY,
+    production_run_id: Optional[str] = None,
 ) -> ComparisonResult:
     """Confronto ESPLICITO candidate vs attuale production dello STESSO
     mercato. Se non esiste ancora una production (bootstrap: primo modello
@@ -288,6 +295,43 @@ def compare_candidate_to_production(
             delta=None,
             passed=allowed,
             reason=reason,
+        )
+
+    # Confronto sugli STESSI fold temporali (log loss, Brier, ECE): prevale
+    # sul confronto di score tra run diversi, ma solo se e' stato fatto
+    # contro la production attuale (non una gia' sostituita).
+    same_fold = (candidate_metrics or {}).get("same_fold_gate")
+    stale = bool(
+        isinstance(same_fold, dict)
+        and production_run_id
+        and same_fold.get("production_run_id")
+        and same_fold.get("production_run_id") != production_run_id
+    )
+    if isinstance(same_fold, dict) and same_fold.get("passed") is not None and not stale:
+        delta_ll = (same_fold.get("delta_vs_production") or {}).get("log_loss")
+        cv_mode = same_fold.get("cv") or "temporal"
+        if same_fold["passed"]:
+            reason = "candidate non peggiore della production sugli stessi fold (log loss, Brier, ECE)"
+        else:
+            reason = "candidate peggiore della production sugli stessi fold: " + "; ".join(same_fold.get("reasons") or [])
+        return ComparisonResult(
+            method=f"same_folds_{cv_mode}",
+            candidate_score=None,
+            production_score=None,
+            delta=None if delta_ll is None else -float(delta_ll),  # positivo = candidato migliore
+            passed=bool(same_fold["passed"]),
+            reason=reason,
+        )
+
+    if policy.require_same_fold_comparison:
+        why = "confronto su fold superato (production cambiata)" if stale else "confronto sugli stessi fold assente o non eseguibile"
+        return ComparisonResult(
+            method="same_folds_required_missing",
+            candidate_score=None,
+            production_score=None,
+            delta=None,
+            passed=False,
+            reason=f"la policy richiede il confronto sugli stessi fold: {why}",
         )
 
     candidate_score, candidate_method = derive_comparable_score(candidate_metrics)
@@ -326,6 +370,7 @@ def evaluate_promotion(
     production_metrics: Optional[dict[str, Any]],
     to_stage: str,
     policy: PromotionPolicy = DEFAULT_PROMOTION_POLICY,
+    production_run_id: Optional[str] = None,
 ) -> PromotionEvaluation:
     """Verdetto completo: gate metriche SEMPRE valutato; confronto con
     production valutato SOLO quando `to_stage == 'production'` (per
@@ -337,7 +382,9 @@ def evaluate_promotion(
 
     comparison_result: Optional[ComparisonResult] = None
     if to_stage == "production":
-        comparison_result = compare_candidate_to_production(candidate_metrics, production_metrics, policy)
+        comparison_result = compare_candidate_to_production(
+            candidate_metrics, production_metrics, policy, production_run_id=production_run_id
+        )
         if not comparison_result.passed:
             blocking.append(f"comparison_failed: {comparison_result.reason}")
 

@@ -435,6 +435,7 @@ class ModelRegistry:
             production_metrics=production.get("metrics") if production else None,
             to_stage=target_stage,
             policy=policy,
+            production_run_id=production_run_id,
         )
         return self._evaluation_payload(evaluation, run_id=run_id, market=market, production_run_id=production_run_id)
 
@@ -474,6 +475,7 @@ class ModelRegistry:
             production_metrics=production.get("metrics") if production else None,
             to_stage=target_stage,
             policy=policy,
+            production_run_id=production_run_id,
         )
         evaluation_payload = self._evaluation_payload(
             evaluation, run_id=run_id, market=market, production_run_id=production_run_id

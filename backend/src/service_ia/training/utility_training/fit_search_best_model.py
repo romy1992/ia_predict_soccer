@@ -155,7 +155,7 @@ class FitUtilitySearchBestModel(FitUtility):
         self.estimator, self.params = self.return_est_par_classifier()
         self.adapter_estimator_params()  # Adatta l'estimatore con SMOTE e Scaler se richiesto
         self.resource = self.check_resource_halving()
-        self.cv = kwargs.get('cv') or StratifiedKFold(n_splits=5, shuffle=True, random_state=42)
+        self.cv = kwargs.get('cv') or self.default_cv()  # temporale per default (promotion_cv)
         self.score = kwargs.get('score') or make_scorer(f1_score, average='weighted', zero_division=1)
         self.multi_scorers = {
             'f1_score': make_scorer(f1_score, average='weighted'),

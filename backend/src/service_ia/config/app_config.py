@@ -162,6 +162,10 @@ class AppConfig:
     sportapi7_horizon_hours: int = 36
     sportapi7_max_requests_per_run: int = 80
     sportapi7_refresh_hours: int = 6
+    # Schema di validazione di ricerca iperparametri e gate di promozione:
+    # "temporal" (walk-forward per data partita, default) oppure
+    # "stratified_shuffle" (vecchio, solo per confronto). Env: PROMOTION_CV.
+    promotion_cv: str = "temporal"
 
 
 def load_app_config() -> AppConfig:
@@ -207,6 +211,15 @@ def load_app_config() -> AppConfig:
     sportapi7_horizon_hours = _int_env("SPORTAPI7_HORIZON_HOURS", default=36)
     sportapi7_max_requests_per_run = _int_env("SPORTAPI7_MAX_REQUESTS_PER_RUN", default=80)
     sportapi7_refresh_hours = _int_env("SPORTAPI7_REFRESH_HOURS", default=6)
+    from src.ml.validation.promotion_cv import resolve_promotion_cv
+
+    try:
+        promotion_cv = resolve_promotion_cv()
+    except ValueError:
+        # Un valore sbagliato non deve impedire l'avvio di api/scheduler: qui
+        # resta il default rigoroso; il training, che rilegge la variabile,
+        # fallisce in modo esplicito invece di usare lo schema ottimistico.
+        promotion_cv = "temporal"
     database_url = os.environ.get("DATABASE_URL", DEFAULT_DATABASE_URL).strip()
     database_schema = os.environ.get("DATABASE_SCHEMA", DEFAULT_DATABASE_SCHEMA).strip() or DEFAULT_DATABASE_SCHEMA
 
@@ -247,5 +260,6 @@ def load_app_config() -> AppConfig:
         sportapi7_horizon_hours=sportapi7_horizon_hours,
         sportapi7_max_requests_per_run=sportapi7_max_requests_per_run,
         sportapi7_refresh_hours=sportapi7_refresh_hours,
+        promotion_cv=promotion_cv,
     )
 
