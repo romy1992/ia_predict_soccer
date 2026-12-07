@@ -654,8 +654,8 @@ def train_market(
     """`feature_set` (2026-12-07, agente calcio-integrazione): profilo di
     feature con cui il mercato e' addestrato, vedi
     `src/ml/serving/feature_profiles.py`. `None` = profilo di default del
-    mercato (goal_no_goal: dataset largo; under_over_3_5: xG vuoto; dc:
-    derivata dalla 1X2; gli altri legacy); `"legacy"` riesegue
+    mercato (goal_no_goal: dataset largo; dc:
+    derivata dalla 1X2; gli altri legacy, under_over_3_5 con xG vuoto solo su richiesta); `"legacy"` riesegue
     l'impostazione precedente (per confronto). Il profilo e' salvato nel
     registry (`extra["feature_set"]`) ed e' quello che il serving usa per
     ricostruire le feature del modello.
