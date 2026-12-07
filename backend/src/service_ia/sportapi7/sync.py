@@ -1,13 +1,13 @@
-"""Job delle formazioni probabili SportAPI7 (sostituisce FotMob).
+"""Job delle formazioni probabili SportAPI7 (ha sostituito FotMob).
 
 Per ogni partita NS delle prossime `horizon_hours` nelle leghe delle predizioni giocatori:
 1. abbina la partita SportAPI7 (squadre imparate, nomi, eliminazione: vedi `mapping`), un elenco eventi
    per torneo e solo se serve;
 2. scarica la formazione (`event/{id}/lineups`), probabile o ufficiale secondo `confirmed`;
-3. abbina i giocatori: collegamento salvato, poi `shortName`, poi nome completo con la stessa catena di FotMob;
+3. abbina i giocatori: collegamento salvato, poi `shortName`, poi nome completo (predicted_lineups.roster);
    un abbinamento nuovo e univoco viene salvato in `player_provider_link` (provider `sportapi7`);
 4. valida e salva lo snapshot (`provider = "sportapi7"`); se la probabile e' validata calcola le predizioni
-   iniziali di marcatori e ammoniti con i modelli in production, come FotMob.
+   iniziali di marcatori e ammoniti con i modelli in production.
 
 Ogni risposta, 404 compreso, consuma quota: tetto `max_requests` per giro. Una partita con formazione
 ufficiale non si richiede piu'; una probabile si aggiorna dopo `refresh_hours`.
@@ -22,12 +22,12 @@ from typing import Any, Optional
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from src.service_ia.fotmob.mapping import PlayerMap, TeamRoster, map_player, position_for
-from src.service_ia.fotmob.models import FotmobLineupPlayer, FotmobLineupSnapshot
-from src.service_ia.fotmob.parse import ParsedLineup, ParsedPlayer
-from src.service_ia.fotmob.predict import apply_initial_predictions
-from src.service_ia.fotmob.sync import _bundles, _hash, _player_row, _refresh_identities, _roster, _starters, _utc
-from src.service_ia.fotmob.validate import assess
+from src.service_ia.predicted_lineups.roster import PlayerMap, TeamRoster, map_player, position_for
+from src.service_ia.predicted_lineups.models import LineupPlayer, LineupSnapshot
+from src.service_ia.predicted_lineups.parsed import ParsedLineup, ParsedPlayer
+from src.service_ia.predicted_lineups.predict import apply_initial_predictions
+from src.service_ia.predicted_lineups.store import load_bundles, lineup_hash, player_row, refresh_identities, team_roster, starter_rows, utc
+from src.service_ia.predicted_lineups.validate import assess
 from src.service_ia.model.match import Match
 from src.service_ia.scorer.prediction_service import SCORER_LEAGUES
 from src.service_ia.sportapi7.client import SportApi7AuthError, SportApi7Client, SportApi7Error, SportApi7QuotaError
@@ -48,7 +48,7 @@ class _Budget(Exception):
 
 def _season_id(session: Session, client: SportApi7Client, comp: Competition, now: datetime) -> Optional[int]:
     row = session.get(SportApi7Season, comp.unique_tournament_id)
-    checked = _utc(row.checked_at) if row is not None else None
+    checked = utc(row.checked_at) if row is not None else None
     if row is not None and checked is not None and checked >= now - SEASON_TTL:
         return int(row.season_id)
     payload = client.seasons(comp.unique_tournament_id)
@@ -64,15 +64,15 @@ def _season_id(session: Session, client: SportApi7Client, comp: Competition, now
 
 def _fresh(session: Session, fixture_id: int, now: datetime, refresh_hours: int) -> bool:
     latest = session.execute(
-        select(FotmobLineupSnapshot)
-        .where(FotmobLineupSnapshot.fixture_id == fixture_id, FotmobLineupSnapshot.provider == PROVIDER)
-        .order_by(FotmobLineupSnapshot.fetched_at.desc())
+        select(LineupSnapshot)
+        .where(LineupSnapshot.fixture_id == fixture_id, LineupSnapshot.provider == PROVIDER)
+        .order_by(LineupSnapshot.fetched_at.desc())
     ).scalars().first()
     if latest is None:
         return False
     if latest.lineup_type == "confirmed":
         return True
-    fetched = _utc(latest.fetched_at)
+    fetched = utc(latest.fetched_at)
     return fetched is not None and fetched >= now - timedelta(hours=refresh_hours)
 
 
@@ -81,9 +81,9 @@ def map_lineup_player(session: Session, player: ParsedPlayer, team_id: int, rost
     from src.service_ia.players import identity
 
     try:
-        saved = identity.api_id_for(session, PROVIDER, player.fotmob_id)
+        saved = identity.api_id_for(session, PROVIDER, player.provider_id)
     except Exception:  # noqa: BLE001 - l'anagrafica non deve mai bloccare il job
-        logger.exception("SportAPI7: lettura anagrafica fallita per %s", player.fotmob_id)
+        logger.exception("SportAPI7: lettura anagrafica fallita per %s", player.provider_id)
         saved = None
     if saved is not None:
         return PlayerMap(saved, "saved_link", position_for(roster, saved), None)
@@ -95,13 +95,13 @@ def map_lineup_player(session: Session, player: ParsedPlayer, team_id: int, rost
             break
         mapped = mapped or attempt
     mapped = mapped or map_player(None, team_id, roster)
-    if mapped.api_player_id is not None and player.fotmob_id is not None and mapped.warning != "roster_conflict":
+    if mapped.api_player_id is not None and player.provider_id is not None and mapped.warning != "roster_conflict":
         try:
-            identity.link_to_api(session, provider=PROVIDER, provider_id=player.fotmob_id, name=player.name,
+            identity.link_to_api(session, provider=PROVIDER, provider_id=player.provider_id, name=player.name,
                                  api_player_id=int(mapped.api_player_id), method=mapped.method or "exact_name",
                                  source="sportapi7_sync")
         except Exception:  # noqa: BLE001
-            logger.exception("SportAPI7: collegamento non salvato per %s", player.fotmob_id)
+            logger.exception("SportAPI7: collegamento non salvato per %s", player.provider_id)
     return mapped
 
 
@@ -112,12 +112,12 @@ def _store_players(session: Session, snapshot_id: int, lineup: ParsedLineup, hom
         ("away", lineup.away, away_maps, away_team_id),
     ):
         for player, mapped in zip(team.starters, maps):
-            session.add(_player_row(snapshot_id, side, "starter", player, team_id, mapped))
+            session.add(player_row(snapshot_id, side, "starter", player, team_id, mapped))
         for player in team.unavailable:
             mapped = map_lineup_player(session, player, team_id, roster)
-            session.add(_player_row(snapshot_id, side, "unavailable", player, team_id, mapped))
+            session.add(player_row(snapshot_id, side, "unavailable", player, team_id, mapped))
         for player in team.bench:
-            session.add(_player_row(snapshot_id, side, "bench", player, team_id, None))
+            session.add(player_row(snapshot_id, side, "bench", player, team_id, None))
 
 
 def _map_matches(session: Session, client: SportApi7Client, upcoming: list[tuple[Any, datetime]], now: datetime,
@@ -182,7 +182,7 @@ def sync_predicted_lineups(
     client = client or SportApi7Client()
     leagues = list(leagues or SCORER_LEAGUES)
     if load_models and scorer_bundle is None and cards_bundle is None:
-        scorer_bundle, cards_bundle = _bundles()
+        scorer_bundle, cards_bundle = load_bundles()
 
     rows = session.execute(
         select(Match.id_fixture, Match.date_match, Match.league_match, Match.season,
@@ -191,11 +191,11 @@ def sync_predicted_lineups(
     ).all()
     window_end = now + timedelta(hours=horizon_hours)
     upcoming = sorted(
-        ((row, kickoff) for row in rows if (kickoff := _utc(row.date_match)) is not None and now <= kickoff <= window_end),
+        ((row, kickoff) for row in rows if (kickoff := utc(row.date_match)) is not None and now <= kickoff <= window_end),
         key=lambda pair: pair[1],
     )
     report: dict[str, Any] = {
-        "identity": _refresh_identities(session, now),
+        "identity": refresh_identities(session, now),
         "fixtures": len(upcoming), "mapped": 0, "unmatched": 0, "team_links_learned": 0, "snapshots": 0,
         "skipped_fresh": 0, "predicted_scorers": 0, "predicted_cards": 0,
         "validated": 0, "partially_validated": 0, "unverified": 0, "rejected": 0,
@@ -245,8 +245,8 @@ def _one_fixture(session: Session, client: SportApi7Client, row: Any, mapped: Sp
                           home_name=row.name_home, away_name=row.name_away)
     if parsed is None:
         report["no_lineup"] += 1
-        session.add(FotmobLineupSnapshot(
-            fixture_id=fixture_id, fotmob_match_id=int(mapped.event_id), provider=PROVIDER, lineup_type="unknown",
+        session.add(LineupSnapshot(
+            fixture_id=fixture_id, provider_match_id=int(mapped.event_id), provider=PROVIDER, lineup_type="unknown",
             fetched_at=now, reliability="rejected", warnings=["formazione_assente"], content_hash="missing",
             starter_count=0, mapped_starters=0, payload={}, home_team_id=home_id, away_team_id=away_id,
         ))
@@ -255,23 +255,23 @@ def _one_fixture(session: Session, client: SportApi7Client, row: Any, mapped: Sp
         report["rejected"] += 1
         return
 
-    roster = _roster(session, [home_id, away_id])
+    roster = team_roster(session, [home_id, away_id])
     home_maps = [map_lineup_player(session, player, home_id, roster) for player in parsed.home.starters]
     away_maps = [map_lineup_player(session, player, away_id, roster) for player in parsed.away.starters]
     assessment = assess(parsed, home_maps, away_maps, match_method=mapped.method, roster_checked=roster.has_rows)
     # La squadra scritta sui giocatori deve essere quella imparata per la nostra partita.
-    if (expected_home is not None and parsed.home.fotmob_id != expected_home) or (
-            expected_away is not None and parsed.away.fotmob_id != expected_away):
+    if (expected_home is not None and parsed.home.provider_id != expected_home) or (
+            expected_away is not None and parsed.away.provider_id != expected_away):
         assessment.reliability = "rejected"
         assessment.warnings = ["identita_partita", *assessment.warnings]
         session.query(SportApi7MatchMap).filter_by(fixture_id=fixture_id).delete()
-    snapshot = FotmobLineupSnapshot(
-        fixture_id=fixture_id, fotmob_match_id=int(mapped.event_id), provider=PROVIDER,
+    snapshot = LineupSnapshot(
+        fixture_id=fixture_id, provider_match_id=int(mapped.event_id), provider=PROVIDER,
         lineup_type=parsed.lineup_type, source=parsed.source, fetched_at=now,
         home_formation=parsed.home.formation, away_formation=parsed.away.formation,
-        home_team_fotmob_id=parsed.home.fotmob_id, away_team_fotmob_id=parsed.away.fotmob_id,
+        home_team_provider_id=parsed.home.provider_id, away_team_provider_id=parsed.away.provider_id,
         home_team_id=home_id, away_team_id=away_id, reliability=assessment.reliability,
-        warnings=assessment.warnings, content_hash=_hash(parsed), starter_count=assessment.starter_count,
+        warnings=assessment.warnings, content_hash=lineup_hash(parsed), starter_count=assessment.starter_count,
         mapped_starters=assessment.mapped_starters, payload=compact_payload(raw),
     )
     session.add(snapshot)
@@ -282,8 +282,8 @@ def _one_fixture(session: Session, client: SportApi7Client, row: Any, mapped: Sp
     report[assessment.reliability] = report.get(assessment.reliability, 0) + 1
 
     if assessment.reliability == "validated" and parsed.lineup_type == "predicted":
-        starters = _starters(parsed.home, home_maps, home_id, row.name_home)
-        starters += _starters(parsed.away, away_maps, away_id, row.name_away)
+        starters = starter_rows(parsed.home, home_maps, home_id, row.name_home)
+        starters += starter_rows(parsed.away, away_maps, away_id, row.name_away)
         predicted = apply_initial_predictions(
             session, fixture_id=fixture_id, kickoff=row.date_match, league=int(row.league_match),
             season=int(row.season or now.year), home_id=home_id, away_id=away_id, starters=starters,

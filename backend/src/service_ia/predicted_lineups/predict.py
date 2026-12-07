@@ -1,4 +1,4 @@
-"""Previsione iniziale da una formazione FotMob gia' validata.
+"""Previsione iniziale da una formazione prevista gia' validata.
 
 Usa il modello in production, senza nuovi pesi. Non scrive `player_lineup`:
 lo storico ufficiale resta quello di API-Sports. Se esiste gia' una revisione
@@ -135,7 +135,7 @@ def apply_initial_predictions(session: Session, *, fixture_id: int, kickoff: str
                 seasons=seasons, extra_frame=lambda _matches: (),
             )
         except Exception:  # noqa: BLE001 - una partita non blocca le altre
-            logger.exception("FotMob: previsione marcatori non calcolata per %s", fixture_id)
+            logger.exception("Formazione prevista: previsione marcatori non calcolata per %s", fixture_id)
             report["scorers"] = "errore"
     if cards_bundle is None:
         report["cards"] = "nessun_modello"
@@ -149,7 +149,7 @@ def apply_initial_predictions(session: Session, *, fixture_id: int, kickoff: str
                 extra_frame=lambda matches: (load_referees(session, matches["fixture_id"].tolist()),),
             )
         except Exception:  # noqa: BLE001
-            logger.exception("FotMob: previsione ammoniti non calcolata per %s", fixture_id)
+            logger.exception("Formazione prevista: previsione ammoniti non calcolata per %s", fixture_id)
             report["cards"] = "errore"
     if report.get("scorers") == "predicted" or report.get("cards") == "predicted":
         session.commit()

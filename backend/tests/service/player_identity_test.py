@@ -1,4 +1,4 @@
-"""Anagrafica giocatori: sincronizzazione API-Sports, collegamenti FotMob, ricerca con data di nascita,
+"""Anagrafica giocatori: sincronizzazione API-Sports, collegamenti SportAPI7, ricerca con data di nascita,
 formazione ufficiale/prevista e apprendimento. SQLite in-memory, dati inventati."""
 
 from __future__ import annotations
@@ -13,7 +13,7 @@ from sqlalchemy.orm import sessionmaker
 from sqlalchemy.pool import StaticPool
 
 from src.data.player.player_lineup_models import Base, PlayerLineup
-from src.service_ia.fotmob.models import FotmobLineupPlayer, FotmobLineupSnapshot
+from src.service_ia.predicted_lineups.models import LineupPlayer, LineupSnapshot
 from src.service_ia.players import identity as ids
 from src.service_ia.players import lineups
 from src.service_ia.players.models import PlayerIdentity, PlayerProviderLink
@@ -25,7 +25,7 @@ class _Base(unittest.TestCase):
     def setUp(self):
         engine = create_engine("sqlite://", poolclass=StaticPool, connect_args={"check_same_thread": False})
         tables = [PlayerLineup.__table__, PlayerIdentity.__table__, PlayerProviderLink.__table__,
-                  FotmobLineupSnapshot.__table__, FotmobLineupPlayer.__table__]
+                  LineupSnapshot.__table__, LineupPlayer.__table__]
         Base.metadata.create_all(engine, tables=tables)
         self.s = sessionmaker(bind=engine)()
 
@@ -49,25 +49,25 @@ class IdentityTest(_Base):
         link = ids.get_link(self.s, ids.API, 11)
         self.assertEqual((link.provider_name, link.method), ("Lautaro Martinez", "provider_id"))
 
-    def test_fotmob_link_is_saved_reused_and_conflicts_do_not_overwrite(self):
+    def test_provider_link_is_saved_reused_and_conflicts_do_not_overwrite(self):
         self.add_lineup(1, [(11, "L. Martinez", 10, "F", True), (13, "L. Martinez", 20, "F", True)])
         ids.sync_api_sports_identities(self.s)
-        self.assertEqual(ids.link_fotmob_to_api(self.s, fotmob_id=900, fotmob_name="Lautaro Martinez",
+        self.assertEqual(ids.link_to_api(self.s, provider=ids.SPORTAPI7, source="sportapi7_sync", provider_id=900, name="Lautaro Martinez",
                                                 api_player_id=11, method="last_name_initial"), "created")
-        self.assertEqual(ids.api_id_for_fotmob(self.s, 900), 11)
-        # lo stesso ID FotMob proposto per un altro giocatore con fiducia piu' bassa: resta il primo
-        self.assertEqual(ids.link_fotmob_to_api(self.s, fotmob_id=900, fotmob_name="x", api_player_id=13,
+        self.assertEqual(ids.api_id_for(self.s, ids.SPORTAPI7, 900), 11)
+        # lo stesso ID SportAPI7 proposto per un altro giocatore con fiducia piu' bassa: resta il primo
+        self.assertEqual(ids.link_to_api(self.s, provider=ids.SPORTAPI7, source="sportapi7_sync", provider_id=900, name="x", api_player_id=13,
                                                 method="surname_subset"), "conflict")
-        self.assertEqual(ids.api_id_for_fotmob(self.s, 900), 11)
-        self.assertIsNone(ids.api_id_for_fotmob(self.s, 12345))
+        self.assertEqual(ids.api_id_for(self.s, ids.SPORTAPI7, 900), 11)
+        self.assertIsNone(ids.api_id_for(self.s, ids.SPORTAPI7, 12345))
 
     def test_manual_link_is_never_overwritten_by_automatic(self):
         self.add_lineup(1, [(11, "Rodri", 10, "M", True), (14, "Rodrigo", 10, "M", True)])
         ids.sync_api_sports_identities(self.s)
-        ids.register_external_link(self.s, api_sports_id=11, fotmob_id=777, name="Rodri", source="manual")
-        status = ids.link_fotmob_to_api(self.s, fotmob_id=777, fotmob_name="Rodri", api_player_id=14, method="exact_name")
+        ids.register_external_link(self.s, api_sports_id=11, sportapi7_id=777, name="Rodri", source="manual")
+        status = ids.link_to_api(self.s, provider=ids.SPORTAPI7, source="sportapi7_sync", provider_id=777, name="Rodri", api_player_id=14, method="exact_name")
         self.assertEqual(status, "protected")
-        self.assertEqual(ids.api_id_for_fotmob(self.s, 777), 11)
+        self.assertEqual(ids.api_id_for(self.s, ids.SPORTAPI7, 777), 11)
 
     def test_resolve_by_id_name_and_birth_date(self):
         self.add_lineup(1, [(21, "J. Silva", 10, "M", True), (22, "J. Silva", 10, "D", True)])
@@ -92,7 +92,7 @@ class IdentityTest(_Base):
         self.add_lineup(50, rows)
 
     def snapshot(self, mapped_missing=None, lineup_type="predicted"):
-        snap = FotmobLineupSnapshot(fixture_id=50, fotmob_match_id=5, lineup_type=lineup_type, fetched_at=NOW,
+        snap = LineupSnapshot(fixture_id=50, provider_match_id=5, lineup_type=lineup_type, fetched_at=NOW,
                                     reliability="partially_validated", warnings=[], content_hash="h", starter_count=22,
                                     mapped_starters=21, payload={}, home_team_id=10, away_team_id=20,
                                     home_formation="4-3-3", away_formation="4-4-2")
@@ -101,7 +101,7 @@ class IdentityTest(_Base):
         for side, base in (("home", 100), ("away", 200)):
             for i in range(11):
                 api_id = None if (mapped_missing and base + i == mapped_missing) else base + i
-                self.s.add(FotmobLineupPlayer(snapshot_id=snap.id, side=side, role="starter", fotmob_player_id=9000 + base + i,
+                self.s.add(LineupPlayer(snapshot_id=snap.id, side=side, role="starter", provider_player_id=9000 + base + i,
                                               name=f"F {base + i}", api_player_id=api_id, map_method="exact_name"))
         self.s.commit()
 
@@ -109,7 +109,7 @@ class IdentityTest(_Base):
         self.snapshot(mapped_missing=105)
         ids.sync_api_sports_identities(self.s)  # nessuna formazione ufficiale ancora
         predicted = lineups.lineup_for_fixture(self.s, 50)
-        self.assertEqual((predicted["lineup_type"], predicted["source"]), ("predicted", "fotmob"))
+        self.assertEqual((predicted["lineup_type"], predicted["source"]), ("predicted", "sportapi7"))
         self.assertEqual(sum(len(t["starters"]) for t in predicted["teams"]), 22)
         self.assertTrue(any(p["api_sports_id"] is None for t in predicted["teams"] for p in t["starters"]))
         self.official()
@@ -125,39 +125,39 @@ class IdentityTest(_Base):
         report = lineups.learn_from_official(self.s, 50)
         self.assertEqual((report["eliminated"], report["unresolved"]), (1, 0))
         self.assertEqual(report["confirmed"], 21)
-        self.assertEqual(ids.api_id_for_fotmob(self.s, 9105), 105)
-        self.assertEqual(ids.get_link(self.s, ids.FOTMOB, 9105).method, "official_elimination")
+        self.assertEqual(ids.api_id_for(self.s, ids.SPORTAPI7, 9105), 105)
+        self.assertEqual(ids.get_link(self.s, ids.SPORTAPI7, 9105).method, "official_elimination")
 
     def test_two_missing_starters_are_not_guessed(self):
         self.official()
         self.snapshot(mapped_missing=105)
-        self.s.query(FotmobLineupPlayer).filter_by(fotmob_player_id=9106).update({"api_player_id": None})
+        self.s.query(LineupPlayer).filter_by(provider_player_id=9106).update({"api_player_id": None})
         self.s.commit()
         ids.sync_api_sports_identities(self.s)
         report = lineups.learn_from_official(self.s, 50)
         self.assertEqual((report["eliminated"], report["unresolved"]), (0, 2))
-        self.assertIsNone(ids.api_id_for_fotmob(self.s, 9105))
+        self.assertIsNone(ids.api_id_for(self.s, ids.SPORTAPI7, 9105))
 
 if __name__ == "__main__":
     unittest.main()
 
 
 class SyncMapTest(_Base):
-    def test_fotmob_sync_saves_the_link_and_reuses_it_without_the_name(self):
-        from src.service_ia.fotmob.mapping import add_appearance, empty_roster
-        from src.service_ia.fotmob.parse import ParsedPlayer
-        from src.service_ia.fotmob.sync import _map
+    def test_sportapi7_sync_saves_the_link_and_reuses_it_without_the_name(self):
+        from src.service_ia.predicted_lineups.roster import add_appearance, empty_roster
+        from src.service_ia.predicted_lineups.parsed import ParsedPlayer
+        from src.service_ia.sportapi7.sync import map_lineup_player as _map
 
         self.add_lineup(1, [(11, "L. Martinez", 10, "F", True)])
         ids.sync_api_sports_identities(self.s)
         roster = empty_roster()
         add_appearance(roster, team_id=10, player_id=11, name="L. Martinez", position="F", last_seen=NOW)
-        player = ParsedPlayer(fotmob_id=900, name="Lautaro Martinez", position_id=None, shirt=None, market_value=None)
+        player = ParsedPlayer(provider_id=900, name="Lautaro Martinez", position_id=None, shirt=None, market_value=None)
         first = _map(self.s, player, 10, roster)
         self.assertEqual((first.api_player_id, first.method), (11, "last_name_initial"))
-        self.assertEqual(ids.api_id_for_fotmob(self.s, 900), 11)
+        self.assertEqual(ids.api_id_for(self.s, ids.SPORTAPI7, 900), 11)
         # nome scritto in modo irriconoscibile: si usa il collegamento salvato
-        renamed = ParsedPlayer(fotmob_id=900, name="El Toro", position_id=None, shirt=None, market_value=None)
+        renamed = ParsedPlayer(provider_id=900, name="El Toro", position_id=None, shirt=None, market_value=None)
         again = _map(self.s, renamed, 10, roster)
         self.assertEqual((again.api_player_id, again.method, again.position), (11, "saved_link", "F"))
 
@@ -176,7 +176,7 @@ class ServiceKeyMiddlewareTest(unittest.TestCase):
 
 class RichLineupTest(_Base):
     def snap(self):
-        snap = FotmobLineupSnapshot(fixture_id=60, fotmob_match_id=6, lineup_type="predicted", fetched_at=NOW,
+        snap = LineupSnapshot(fixture_id=60, provider_match_id=6, lineup_type="predicted", fetched_at=NOW,
                                     reliability="partially_validated", warnings=[], content_hash="h", starter_count=2,
                                     mapped_starters=1, payload={}, home_team_id=10, away_team_id=20)
         self.s.add(snap)
@@ -188,8 +188,8 @@ class RichLineupTest(_Base):
             ("home", "unavailable", 9004, "Hurt Guy", 14, "exact_name", "5"),
         ]
         for side, role, fid, name, api, method, shirt in rows:
-            self.s.add(FotmobLineupPlayer(
-                snapshot_id=snap.id, side=side, role=role, fotmob_player_id=fid, name=name, api_player_id=api,
+            self.s.add(LineupPlayer(
+                snapshot_id=snap.id, side=side, role=role, provider_player_id=fid, name=name, api_player_id=api,
                 map_method=method, shirt_number=shirt,
                 unavailability_type="injury" if role == "unavailable" else None,
                 expected_return="A few weeks" if role == "unavailable" else None,
@@ -204,7 +204,7 @@ class RichLineupTest(_Base):
         out = lineups.lineup_for_fixture(self.s, 60)
         self.assertEqual((out["lineup_type"], out["unmapped_starters"]), ("predicted", 1))
         home = out["teams"][0]
-        starter = {p["fotmob_id"]: p for p in home["starters"]}
+        starter = {p["provider_player_id"]: p for p in home["starters"]}
         self.assertEqual((starter[9001]["status"], starter[9001]["method"], starter[9001]["confidence"]),
                          ("starter", "exact_name", 0.9))
         self.assertEqual((starter[9002]["mapped"], starter[9002]["api_sports_id"], starter[9002]["confidence"]),
@@ -229,10 +229,10 @@ class RichLineupTest(_Base):
         self.assertEqual(bulk["count"], 2)
         self.assertEqual([f["fixture_id"] for f in bulk["fixtures"]], [1, 999])
         out = ids.register_external_links(self.s, [
-            {"api_sports_id": 11, "fotmob_id": 500, "name": "Alpha One", "birth_date": "2000-01-02"},
-            {"api_sports_id": 12, "fotmob_id": 500, "name": "Beta Two"},   # stesso fotmob_id su un'altra persona
+            {"api_sports_id": 11, "sportapi7_id": 500, "name": "Alpha One", "birth_date": "2000-01-02"},
+            {"api_sports_id": 12, "sportapi7_id": 500, "name": "Beta Two"},   # stesso sportapi7_id su un'altra persona
             {"api_sports_id": None},
         ])
         self.assertEqual(out["received"], 3)
         self.assertEqual(out["errors"], 1)
-        self.assertEqual(ids.api_id_for_fotmob(self.s, 500), 12)  # il manuale/esterno piu' recente vince, nessun errore
+        self.assertEqual(ids.api_id_for(self.s, ids.SPORTAPI7, 500), 12)  # il manuale/esterno piu' recente vince, nessun errore

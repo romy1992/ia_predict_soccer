@@ -99,7 +99,7 @@ def predict_upcoming(session: Session, bundle: dict, *, leagues: Iterable[int] =
         fid = int(fid)
         pids = set(int(p) for p in grp["player_id"])
         prev = latest.get(fid)
-        # Una revisione `predicted` (FotMob) non blocca la formazione ufficiale.
+        # Una revisione `predicted` (SportAPI7) non blocca la formazione ufficiale.
         if prev and prev[1] == pids and prev[2] == "official":
             skipped += 1
             continue

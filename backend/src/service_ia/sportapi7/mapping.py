@@ -12,7 +12,7 @@ from dataclasses import dataclass
 from datetime import datetime, timedelta
 from typing import Any, Optional
 
-from src.service_ia.fotmob.names import names_match
+from src.service_ia.predicted_lineups.names import names_match
 from src.service_ia.sportapi7.parse import Event
 
 CLOSE = timedelta(hours=3)

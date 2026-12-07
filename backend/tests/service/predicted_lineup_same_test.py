@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import unittest
 
-from src.service_ia.fotmob.predict import _same_saved_lineup
+from src.service_ia.predicted_lineups.predict import _same_saved_lineup
 
 
 def starters():

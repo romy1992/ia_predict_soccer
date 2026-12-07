@@ -1,7 +1,7 @@
 """Tabelle SportAPI7: stagione corrente per torneo, squadre e partite abbinate agli ID API-Sports.
 
-Le formazioni vanno in `fotmob_lineup_snapshot` / `fotmob_lineup_player` con `provider = "sportapi7"`
-(nome storico delle tabelle): cosi' pannello, `/players/*` e apprendimento dalle ufficiali restano uno solo.
+Le formazioni vanno in `lineup_snapshot` / `lineup_player` (predicted_lineups.models) con
+`provider = "sportapi7"`: cosi' pannello, `/players/*` e apprendimento dalle ufficiali restano uno solo.
 """
 
 from __future__ import annotations

@@ -1,7 +1,6 @@
 """Client HTTP SportAPI7 via RapidAPI.
 
-La chiave si legge solo da `RAPIDAPI_KEY`, la stessa usata per FotMob: l'host e'
-diverso. Non viene scritta nei log, nei messaggi di errore o nel payload.
+La chiave si legge solo da `RAPIDAPI_KEY`. Non viene scritta nei log, nei messaggi di errore o nel payload.
 Ogni risposta, 404 compreso, consuma quota: `requests_made` le conta tutte.
 """
 

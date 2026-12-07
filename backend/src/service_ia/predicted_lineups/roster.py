@@ -1,4 +1,4 @@
-"""Mappa partite, squadre e giocatori FotMob sugli ID API-Sports gia' a DB.
+"""Abbina i giocatori di una formazione prevista agli ID API-Sports gia' a DB (rosa storica).
 
 Il confronto e' per nome normalizzato e per data. Un nome che corrisponde a
 piu' di un `player_id` resta non mappato: non si sceglie a caso.
@@ -10,24 +10,9 @@ from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
 from typing import Optional
 
-from src.service_ia.fotmob.names import name_tokens, names_match, player_keys, token_key
-from src.service_ia.fotmob.parse import ParsedMatch
-
-# ID campionato FotMob -> ID lega API-Sports. Solo coppie note.
-# Una lega FotMob assente da questa mappa non fa scartare la partita.
-FOTMOB_LEAGUE_TO_API = {
-    47: 39,    # Premier League
-    55: 135,   # Serie A
-    87: 140,  # La Liga
-    54: 78,    # Bundesliga
-    53: 61,    # Ligue 1
-    42: 2,     # Champions League
-    73: 3,     # Europa League
-}
+from src.service_ia.predicted_lineups.names import name_tokens, player_keys, token_key
 
 _ROLES = {"G", "D", "M", "F"}
-_KICKOFF_CLOSE = timedelta(hours=3)
-_KICKOFF_FAR = timedelta(hours=36)
 # Tra due giocatori con la stessa chiave si sceglie il piu' recente solo se l'altro non gioca da almeno questo tempo.
 _RECENCY_GAP = timedelta(days=60)
 
@@ -175,27 +160,3 @@ def map_player(name: Optional[str], team_id: int, roster: TeamRoster) -> PlayerM
         if subset is not None:
             return subset
     return PlayerMap(None, None, None, "ambiguous" if ambiguous else "unmapped")
-
-
-def match_fixture(candidates: list[ParsedMatch], *, home: Optional[str], away: Optional[str],
-                  kickoff: Optional[datetime], league_id: Optional[int]) -> tuple[Optional[ParsedMatch], str]:
-    """Una sola corrispondenza, altrimenti niente. Non si prende la prima a caso."""
-    hits: list[tuple[ParsedMatch, str]] = []
-    our_kick = kickoff.astimezone(timezone.utc) if kickoff is not None else None
-    for candidate in candidates:
-        if not names_match(home, candidate.home_name) or not names_match(away, candidate.away_name):
-            continue
-        mapped_league = FOTMOB_LEAGUE_TO_API.get(candidate.league_id) if candidate.league_id is not None else None
-        if mapped_league is not None and league_id is not None and mapped_league != league_id:
-            continue
-        if candidate.kickoff is not None and our_kick is not None:
-            delta = abs(candidate.kickoff - our_kick)
-            if delta > _KICKOFF_FAR:
-                continue
-            method = "teams_and_kickoff" if delta <= _KICKOFF_CLOSE else "teams_same_day"
-        else:
-            method = "teams_same_day"
-        hits.append((candidate, method))
-    if len(hits) != 1:
-        return None, "ambiguous" if hits else "unmatched"
-    return hits[0]

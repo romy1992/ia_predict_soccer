@@ -1,4 +1,4 @@
-"""Confronto nomi squadra e giocatore. Nessun ID FotMob viene trattato come ID API-Sports."""
+"""Confronto nomi squadra e giocatore. Nessun ID di un provider esterno viene trattato come ID API-Sports."""
 
 from __future__ import annotations
 
@@ -10,7 +10,7 @@ _SPACE = re.compile(r"\s+")
 # Token di compagnia, non di identita'. "united" e "city" restano: distinguono due squadre.
 _GENERIC = frozenset({"fc", "cf", "ac", "sc", "afc", "as", "ss", "us", "rc", "cd", "club", "calcio", "the", "de"})
 
-# Dopo la normalizzazione. Coppie osservate tra FotMob e API-Sports, non una similarita' libera.
+# Dopo la normalizzazione. Coppie osservate tra i provider di formazioni e API-Sports, non una similarita' libera.
 _ALIASES = {
     "bayern munchen": "bayern munich",
     "fc bayern munchen": "bayern munich",

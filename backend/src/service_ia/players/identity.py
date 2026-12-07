@@ -1,4 +1,4 @@
-"""Anagrafica giocatori: sincronizzazione da API-Sports, collegamento di FotMob, ricerca e formazioni.
+"""Anagrafica giocatori: sincronizzazione da API-Sports, collegamento dei provider (SportAPI7), ricerca e formazioni.
 
 Regole:
 - API-Sports e' il contenitore principale: ogni giocatore gia' visto in `player_lineup` ha una identita'.
@@ -18,15 +18,14 @@ from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from src.data.player.player_lineup_models import PlayerLineup
-from src.service_ia.fotmob.names import name_tokens, normalize_name, player_keys, token_key
+from src.service_ia.predicted_lineups.names import name_tokens, normalize_name, player_keys, token_key
 from src.service_ia.players.models import PlayerIdentity, PlayerProviderLink
 
 logger = logging.getLogger(__name__)
 
 API = "api_sports"
-FOTMOB = "fotmob"
 SPORTAPI7 = "sportapi7"
-PROVIDERS = (API, FOTMOB, SPORTAPI7)
+PROVIDERS = (API, SPORTAPI7)
 PROTECTED_METHODS = frozenset({"manual", "external_project"})
 METHOD_CONFIDENCE = {
     "provider_id": 1.0, "manual": 1.0, "external_project": 0.95, "exact_name": 0.9, "name_tokens": 0.85,
@@ -175,15 +174,6 @@ def link_provider(session: Session, *, identity_id: int, provider: str, provider
     return link, "created"
 
 
-def link_fotmob_to_api(session: Session, *, fotmob_id: Any, fotmob_name: Optional[str], api_player_id: int,
-                       method: str, source: str = "fotmob_sync", team_name: Optional[str] = None) -> str:
-    """Salva il collegamento FotMob -> API-Sports gia' trovato (per nome o per eliminazione)."""
-    if fotmob_id is None:
-        return "no_fotmob_id"
-    return link_to_api(session, provider=FOTMOB, provider_id=fotmob_id, name=fotmob_name,
-                       api_player_id=api_player_id, method=method, source=source, team_name=team_name)
-
-
 def link_to_api(session: Session, *, provider: str, provider_id: Any, name: Optional[str], api_player_id: int,
                 method: str, source: str, team_name: Optional[str] = None) -> str:
     """Salva il collegamento provider -> API-Sports gia' trovato (per nome o per eliminazione)."""
@@ -196,11 +186,6 @@ def link_to_api(session: Session, *, provider: str, provider_id: Any, name: Opti
     _, status = link_provider(session, identity_id=int(identity.id), provider=provider, provider_id=provider_id,
                               name=name, method=method, source=source, team_name=team_name)
     return status
-
-
-def api_id_for_fotmob(session: Session, fotmob_id: Any) -> Optional[int]:
-    """ID API-Sports gia' noto per un giocatore FotMob (collegamento salvato), oppure None."""
-    return api_id_for(session, FOTMOB, fotmob_id)
 
 
 def api_id_for(session: Session, provider: str, provider_id: Any) -> Optional[int]:
@@ -286,7 +271,7 @@ def resolve(session: Session, *, provider: Optional[str] = None, provider_id: An
             "birth_date_confirmed": dob_match, "match": identity_payload(session, identity), "candidates": []}
 
 
-def register_external_link(session: Session, *, api_sports_id: Optional[int] = None, fotmob_id: Optional[int] = None,
+def register_external_link(session: Session, *, api_sports_id: Optional[int] = None, sportapi7_id: Optional[int] = None,
                            name: Optional[str] = None, birth_date: Optional[str] = None,
                            source: str = "external_project") -> dict[str, Any]:
     """Collegamento fornito a mano o da un altro progetto: ha la precedenza su quelli automatici."""
@@ -296,8 +281,8 @@ def register_external_link(session: Session, *, api_sports_id: Optional[int] = N
     if birth_date and not identity.birth_date:
         identity.birth_date = _clean_date(birth_date)
     status = "api_only"
-    if fotmob_id is not None:
-        _, status = link_provider(session, identity_id=int(identity.id), provider=FOTMOB, provider_id=fotmob_id,
+    if sportapi7_id is not None:
+        _, status = link_provider(session, identity_id=int(identity.id), provider=SPORTAPI7, provider_id=sportapi7_id,
                                   name=name, method="external_project" if source == "external_project" else "manual",
                                   source=source)
     session.commit()
@@ -305,12 +290,12 @@ def register_external_link(session: Session, *, api_sports_id: Optional[int] = N
 
 
 def register_external_links(session: Session, items: list[dict[str, Any]], *, source: str = "external_project") -> dict[str, Any]:
-    """Collegamenti in blocco (massimo 500). Ogni voce: {api_sports_id, fotmob_id?, name?, birth_date?}."""
+    """Collegamenti in blocco (massimo 500). Ogni voce: {api_sports_id, sportapi7_id?, name?, birth_date?}."""
     results = {"received": len(items), "created": 0, "unchanged": 0, "updated": 0, "protected": 0, "conflict": 0,
                "api_only": 0, "errors": 0}
     for item in items[:500]:
         try:
-            out = register_external_link(session, api_sports_id=item.get("api_sports_id"), fotmob_id=item.get("fotmob_id"),
+            out = register_external_link(session, api_sports_id=item.get("api_sports_id"), sportapi7_id=item.get("sportapi7_id"),
                                          name=item.get("name"), birth_date=item.get("birth_date"), source=source)
             results[out["status"]] = results.get(out["status"], 0) + 1
         except Exception:  # noqa: BLE001 - una voce sbagliata non ferma le altre

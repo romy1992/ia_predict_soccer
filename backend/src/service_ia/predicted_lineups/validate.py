@@ -9,8 +9,8 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 
-from src.service_ia.fotmob.mapping import PlayerMap
-from src.service_ia.fotmob.parse import ParsedLineup, formation_valid
+from src.service_ia.predicted_lineups.roster import PlayerMap
+from src.service_ia.predicted_lineups.parsed import ParsedLineup, formation_valid
 
 _ROLES = {"G", "D", "M", "F"}
 
@@ -25,7 +25,7 @@ class Assessment:
 
 def _side_structure(label: str, starters, unavailable, formation: str | None, warnings: list[str]) -> bool:
     rejected = False
-    ids = [player.fotmob_id for player in starters]
+    ids = [player.provider_id for player in starters]
     if len(starters) != 11:
         rejected = True
         warnings.append(f"{label}:titolari_{len(starters)}")
@@ -33,7 +33,7 @@ def _side_structure(label: str, starters, unavailable, formation: str | None, wa
     if len(known) != 11 or len(set(known)) != 11:
         rejected = True
         warnings.append(f"{label}:id_mancante_o_duplicato")
-    absent = {player.fotmob_id for player in unavailable if player.fotmob_id is not None}
+    absent = {player.provider_id for player in unavailable if player.provider_id is not None}
     if set(known) & absent:
         rejected = True
         warnings.append(f"{label}:titolare_anche_indisponibile")
@@ -42,7 +42,7 @@ def _side_structure(label: str, starters, unavailable, formation: str | None, wa
         warnings.append(f"{label}:modulo_non_valido")
     for player in unavailable:
         if player.return_certainty == "uncertain":
-            warnings.append(f"{label}:rientro_incerto:{player.name or player.fotmob_id}")
+            warnings.append(f"{label}:rientro_incerto:{player.name or player.provider_id}")
     return rejected
 
 

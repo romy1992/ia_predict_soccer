@@ -22,7 +22,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from src.data.player.player_lineup_models import PlayerLineup
-from src.service_ia.fotmob.names import names_match, normalize_name
+from src.service_ia.predicted_lineups.names import names_match, normalize_name
 from src.service_ia.model.match import Match
 from src.service_ia.sportapi7.client import (
     SportApi7AuthError,

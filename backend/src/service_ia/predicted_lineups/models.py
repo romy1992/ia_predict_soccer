@@ -1,4 +1,4 @@
-"""Snapshot append-only delle formazioni FotMob.
+"""Snapshot append-only delle formazioni previste (provider in `provider`, oggi SportAPI7).
 
 Non sostituiscono `player_lineup`: quella tabella resta la formazione
 ufficiale API-Sports usata per addestrare. Una riga nuova non cancella
@@ -12,29 +12,20 @@ from sqlalchemy import Column, DateTime, Integer, JSON, String, func
 from src.service_ia.model.match import Base
 
 
-class FotmobMatchMap(Base):
-    __tablename__ = "fotmob_match_map"
-
-    fixture_id = Column(Integer, primary_key=True)
-    fotmob_match_id = Column(Integer, nullable=False, index=True)
-    method = Column(String, nullable=False)
-    mapped_at = Column(DateTime(timezone=True), server_default=func.now(), nullable=False)
-
-
-class FotmobLineupSnapshot(Base):
-    __tablename__ = "fotmob_lineup_snapshot"
+class LineupSnapshot(Base):
+    __tablename__ = "lineup_snapshot"
 
     id = Column(Integer, primary_key=True, autoincrement=True)
     fixture_id = Column(Integer, nullable=True, index=True)
-    fotmob_match_id = Column(Integer, nullable=False, index=True)  # ID partita del provider
-    provider = Column(String, nullable=False, default="fotmob", server_default="fotmob", index=True)
+    provider_match_id = Column(Integer, nullable=False, index=True)  # ID partita del provider
+    provider = Column(String, nullable=False, default="sportapi7", server_default="sportapi7", index=True)
     lineup_type = Column(String, nullable=False)
     source = Column(String, nullable=True)
     fetched_at = Column(DateTime(timezone=True), nullable=False, index=True)
     home_formation = Column(String, nullable=True)
     away_formation = Column(String, nullable=True)
-    home_team_fotmob_id = Column(Integer, nullable=True)
-    away_team_fotmob_id = Column(Integer, nullable=True)
+    home_team_provider_id = Column(Integer, nullable=True)
+    away_team_provider_id = Column(Integer, nullable=True)
     home_team_id = Column(Integer, nullable=True)
     away_team_id = Column(Integer, nullable=True)
     reliability = Column(String, nullable=False, index=True)
@@ -48,14 +39,14 @@ class FotmobLineupSnapshot(Base):
         return {column.name: getattr(self, column.name) for column in self.__table__.columns}
 
 
-class FotmobLineupPlayer(Base):
-    __tablename__ = "fotmob_lineup_player"
+class LineupPlayer(Base):
+    __tablename__ = "lineup_player"
 
     id = Column(Integer, primary_key=True, autoincrement=True)
     snapshot_id = Column(Integer, nullable=False, index=True)
     side = Column(String, nullable=False)
     role = Column(String, nullable=False)
-    fotmob_player_id = Column(Integer, nullable=True)
+    provider_player_id = Column(Integer, nullable=True)
     name = Column(String, nullable=True)
     shirt_number = Column(String, nullable=True)
     position_id = Column(Integer, nullable=True)

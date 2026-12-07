@@ -1,6 +1,6 @@
 """Lettura delle risposte SportAPI7: eventi di un torneo e formazioni.
 
-La formazione esce nello stesso `ParsedLineup` di FotMob: ID provider in `fotmob_id` (nome storico),
+La formazione esce in un `ParsedLineup` (predicted_lineups.parsed): ID SportAPI7 in `provider_id`,
 `lineup_type` "confirmed" o "predicted" dal campo `confirmed`.
 """
 
@@ -11,7 +11,7 @@ from dataclasses import dataclass
 from datetime import datetime, timezone
 from typing import Any, Optional
 
-from src.service_ia.fotmob.parse import ParsedLineup, ParsedPlayer, ParsedTeam
+from src.service_ia.predicted_lineups.parsed import ParsedLineup, ParsedPlayer, ParsedTeam
 
 
 @dataclass
@@ -62,7 +62,7 @@ def _player(entry: Any, *, absence: bool = False) -> Optional[ParsedPlayer]:
         if entry.get("reason") is not None:
             kind = f"{kind}:{entry.get('reason')}"
     return ParsedPlayer(
-        fotmob_id=_int(info.get("id")), name=info.get("name"), position_id=None,
+        provider_id=_int(info.get("id")), name=info.get("name"), position_id=None,
         shirt=str(shirt) if shirt not in (None, "") else None, market_value=None,
         unavailability_type=kind, short_name=info.get("shortName"),
     )
@@ -73,7 +73,7 @@ def _team(raw: Any, *, team_id: Optional[int], name: Optional[str]) -> ParsedTea
     entries = [item for item in raw.get("players") or [] if isinstance(item, dict)]
     # L'ID squadra scritto sui giocatori conferma la squadra attesa; se manca vale quello dell'evento.
     seen = Counter(_int(item.get("teamId")) for item in entries if _int(item.get("teamId")) is not None)
-    team = ParsedTeam(fotmob_id=seen.most_common(1)[0][0] if seen else team_id, name=name, formation=raw.get("formation"))
+    team = ParsedTeam(provider_id=seen.most_common(1)[0][0] if seen else team_id, name=name, formation=raw.get("formation"))
     for item in entries:
         player = _player(item)
         if player is not None:

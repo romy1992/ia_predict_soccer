@@ -17,7 +17,7 @@ router = APIRouter(prefix="/players", tags=["players"])
 
 class PlayerLinkRequest(BaseModel):
     api_sports_id: int = Field(..., description="ID API-Sports del giocatore (contenitore principale)")
-    fotmob_id: Optional[int] = None
+    sportapi7_id: Optional[int] = None
     name: Optional[str] = None
     birth_date: Optional[str] = Field(default=None, description="YYYY-MM-DD")
     source: str = Field(default="external_project", pattern="^(external_project|manual)$")
@@ -25,7 +25,7 @@ class PlayerLinkRequest(BaseModel):
 
 @router.get("/lookup")
 def players_lookup(
-    provider: Optional[str] = Query(default=None, pattern="^(api_sports|fotmob)$"),
+    provider: Optional[str] = Query(default=None, pattern="^(api_sports|sportapi7)$"),
     provider_id: Optional[str] = None,
     name: Optional[str] = None,
     team_id: Optional[int] = Query(default=None, description="ID squadra API-Sports"),
@@ -41,8 +41,8 @@ def players_lookup(
 
 @router.get("/lineups/{fixture_id}")
 def players_lineup(fixture_id: int, prefer: str = Query(default="official", pattern="^(official|predicted)$")) -> dict:
-    """Formazione di una partita con gli ID API-Sports e FotMob: l'ufficiale API-Sports se e' completa, altrimenti la
-    prevista FotMob (campo `lineup_type`)."""
+    """Formazione di una partita con gli ID API-Sports e SportAPI7: l'ufficiale API-Sports se e' completa, altrimenti la
+    prevista SportAPI7 (campo `lineup_type`)."""
     with SessionLocal() as session:
         return lineups.lineup_for_fixture(session, fixture_id, prefer=prefer)
 
@@ -69,7 +69,7 @@ def players_link(payload: PlayerLinkRequest) -> dict:
     with SessionLocal() as session:
         try:
             return identity.register_external_link(
-                session, api_sports_id=payload.api_sports_id, fotmob_id=payload.fotmob_id, name=payload.name,
+                session, api_sports_id=payload.api_sports_id, sportapi7_id=payload.sportapi7_id, name=payload.name,
                 birth_date=payload.birth_date, source=payload.source)
         except ValueError as exc:
             raise HTTPException(status_code=400, detail=str(exc)) from exc
@@ -77,7 +77,7 @@ def players_link(payload: PlayerLinkRequest) -> dict:
 
 class PlayerLinkItem(BaseModel):
     api_sports_id: int
-    fotmob_id: Optional[int] = None
+    sportapi7_id: Optional[int] = None
     name: Optional[str] = None
     birth_date: Optional[str] = None
 

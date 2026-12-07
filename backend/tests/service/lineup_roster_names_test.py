@@ -1,4 +1,4 @@
-"""Abbinamento nomi FotMob -> API-Sports: casi osservati nei dati reali (cognomi troncati, ordine invertito,
+"""Abbinamento nomi formazione prevista -> API-Sports: casi osservati nei dati reali (cognomi troncati, ordine invertito,
 omonimi nella stessa rosa) e lettere che NFKD non scompone."""
 
 from __future__ import annotations
@@ -6,8 +6,8 @@ from __future__ import annotations
 import unittest
 from datetime import datetime, timedelta, timezone
 
-from src.service_ia.fotmob.mapping import add_appearance, empty_roster, map_player
-from src.service_ia.fotmob.names import normalize_name
+from src.service_ia.predicted_lineups.roster import add_appearance, empty_roster, map_player
+from src.service_ia.predicted_lineups.names import normalize_name
 
 TEAM = 10
 NOW = datetime(2026, 10, 15, tzinfo=timezone.utc)

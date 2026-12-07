@@ -9,8 +9,8 @@ Stato al 2026-12-07. Documento di lavoro: cosa è fatto, cosa è deciso, cosa ma
   (progetto Soccer-Oracle, ambiente `dev`, servizio `api`) `PLAYERS_API_KEY` è stata svuotata: va cancellata a
   mano dal pannello.
 - **Variabili Railway.** Da tenere: `RAPIDAPI_KEY` su `api` e `scheduler`, riusata per SportAPI7 (stesso nome,
-  host diverso). Va verificato che sia la chiave dell'account RapidAPI con il piano Pro di SportAPI7. Nessuna
-  variabile `FOTMOB_*` impostata.
+  host diverso). Va verificato che sia la chiave dell'account RapidAPI con il piano Pro di SportAPI7. Le variabili
+  `FOTMOB_*`, se presenti, non sono più lette e si possono cancellare.
 
 ## Situazione SportAPI7
 
@@ -19,8 +19,8 @@ Stato al 2026-12-07. Documento di lavoro: cosa è fatto, cosa è deciso, cosa ma
   quota). Una probabile anticipata non è garantita: è il punto da misurare per primo.
 - La chiave collegata alle sessioni cloud è su un account con piano BASIC (50 chiamate/mese, esaurito; reset verso
   il 19/12). Non si sostituisce: le verifiche passano dalla sonda su Railway (sotto).
-- Il job `fotmob_predicted_lineups` è spento di default; il codice FotMob va eliminato (le parti comuni
-  — `_roster`, `_player_row`, validazione, predizioni — escono da `fotmob/`).
+- Codice FotMob eliminato (client, job `fotmob_predicted_lineups`, endpoint, test): le parti comuni stanno in
+  `service_ia/predicted_lineups/` (nomi, rosa, tipi, validazione, snapshot, predizioni).
 
 ## Piano di abbinamento (come FotMob: per nome, mai a caso)
 
@@ -41,26 +41,29 @@ Stato al 2026-12-07. Documento di lavoro: cosa è fatto, cosa è deciso, cosa ma
    API-Sports in `player_lineup` come spareggio.
 
 Codice: nuovo pacchetto `service_ia/sportapi7/` (client + parser che produce lo stesso `ParsedLineup` con un ID
-neutro); restano invariati abbinamento dei nomi, controlli di affidabilità e calcolo delle probabilità. Quando FotMob
-sarà eliminato, le parti comuni escono da `fotmob/`.
+neutro); restano invariati abbinamento dei nomi, controlli di affidabilità e calcolo delle probabilità. Le parti comuni
+stanno in `service_ia/predicted_lineups/`.
 
 Stima a regime: circa 1.000–1.300 chiamate/mese (circa 10% del Pro), più l'avvio una tantum.
 
 ## Job `sportapi7_predicted_lineups` (implementato)
 
 "Formazioni probabili SportAPI7" in Impostazioni, acceso di default, ogni 4 ore; gira nel servizio `scheduler`
-(serve `RAPIDAPI_KEY` con il piano SportAPI7 anche lì), "Esegui ora" nel servizio `api`. Il job FotMob è
-spento di default.
+(serve `RAPIDAPI_KEY` con il piano SportAPI7 anche lì), "Esegui ora" nel servizio `api`.
 
 - Codice: `backend/src/service_ia/sportapi7/` (`parse.py`, `mapping.py`, `sync.py`, `models.py`). Migrazione
   `5a7e3c9d1b42`: tabelle `sportapi7_season` (stagione per torneo, ricontrollata ogni 7 giorni),
-  `sportapi7_team_map`, `sportapi7_match_map`, colonna `provider` su `fotmob_lineup_snapshot`.
-- Formazioni salvate nelle tabelle storiche `fotmob_lineup_snapshot`/`fotmob_lineup_player` con
-  `provider = "sportapi7"` (ID evento in `fotmob_match_id`, ID giocatore in `fotmob_player_id`): `/players/*`,
+  `sportapi7_team_map`, `sportapi7_match_map`, colonna `provider` sugli snapshot. Migrazione `7e4b2c9a6d13`:
+  tabelle rinominate `lineup_snapshot`/`lineup_player`, colonne `provider_match_id`/`provider_player_id`/
+  `home_team_provider_id`/`away_team_provider_id`, eliminata `fotmob_match_map` (dati FotMob restano con
+  `provider = "fotmob"`).
+- Formazioni salvate in `lineup_snapshot`/`lineup_player` con `provider = "sportapi7"` (ID evento in
+  `provider_match_id`, ID giocatore in `provider_player_id`); ultimo snapshot con avvisi:
+  `GET /predicted-lineups/{fixture_id}`; `/players/*`,
   pannello e `learn_from_official` leggono il provider dallo snapshot. Payload senza le statistiche per giocatore.
 - Abbinamento: squadre per collegamento salvato, poi nome, poi eliminazione nella stessa fascia di 3 ore;
   partite entro 36 h (`teams_and_kickoff` entro 3 h, altrimenti `teams_same_day`, che non dà predizioni).
-  Giocatori: collegamento `sportapi7` salvato, `shortName`, nome completo (catena FotMob), eliminazione
+  Giocatori: collegamento `sportapi7` salvato, `shortName`, nome completo (`predicted_lineups.roster`), eliminazione
   all'arrivo dell'ufficiale. Se la squadra scritta sui giocatori non è quella imparata lo snapshot è rifiutato.
 - Chiamate per giro: elenco eventi solo per i tornei con partite da abbinare (più la stagione una volta a
   settimana), poi una formazione per partita non aggiornata da 6 ore; un'ufficiale non si richiede più.

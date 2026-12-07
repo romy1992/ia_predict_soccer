@@ -1,6 +1,6 @@
 """Anagrafica dei giocatori indipendente dal calcio dei modelli: `player_identity` e `player_provider_link`.
 
-Una persona = una `player_identity`; ogni provider esterno (API-Sports e' il contenitore principale, FotMob il
+Una persona = una `player_identity`; ogni provider esterno (API-Sports e' il contenitore principale, SportAPI7 il
 secondo) ha un collegamento `player_provider_link` con il proprio ID e il nome come lo scrive quel provider.
 Gli ID usati da modelli e storico restano quelli API-Sports."""
 
@@ -29,7 +29,7 @@ class PlayerProviderLink(Base):
 
     id = Column(Integer, primary_key=True, autoincrement=True)
     identity_id = Column(Integer, nullable=False, index=True)
-    provider = Column(String, nullable=False, index=True)  # "api_sports" | "fotmob"
+    provider = Column(String, nullable=False, index=True)  # "api_sports" | "sportapi7" ("fotmob": storico)
     provider_player_id = Column(String, nullable=False)
     provider_name = Column(String, nullable=True)
     name_norm = Column(String, nullable=True, index=True)  # nome normalizzato, per le ricerche
@@ -37,6 +37,6 @@ class PlayerProviderLink(Base):
     method = Column(String, nullable=False)  # provider_id | exact_name | name_tokens | last_name_initial | surname_subset |
     #                                           official_elimination | external_project | manual
     confidence = Column(Float, nullable=False, default=1.0)
-    source = Column(String, nullable=False)  # lineup_history | fotmob_sync | official_confirm | external_project | manual
+    source = Column(String, nullable=False)  # lineup_history | sportapi7_sync | official_confirm | external_project | manual
     first_seen = Column(DateTime(timezone=True), server_default=func.now(), nullable=False)
     last_seen = Column(DateTime(timezone=True), server_default=func.now(), nullable=False)

@@ -10,7 +10,7 @@ from sqlalchemy.orm import sessionmaker
 from sqlalchemy.pool import StaticPool
 
 from src.data.player.player_lineup_models import PlayerLineup
-from src.service_ia.fotmob.models import FotmobLineupPlayer, FotmobLineupSnapshot
+from src.service_ia.predicted_lineups.models import LineupPlayer, LineupSnapshot
 from src.service_ia.model.match import Base, Match
 from src.service_ia.players import identity as ids
 from src.service_ia.players import lineups
@@ -76,7 +76,7 @@ class SportApi7SyncTest(unittest.TestCase):
     def setUp(self):
         engine = create_engine("sqlite://", connect_args={"check_same_thread": False}, poolclass=StaticPool)
         Base.metadata.create_all(engine, tables=[
-            Match.__table__, PlayerLineup.__table__, FotmobLineupSnapshot.__table__, FotmobLineupPlayer.__table__,
+            Match.__table__, PlayerLineup.__table__, LineupSnapshot.__table__, LineupPlayer.__table__,
             SportApi7Season.__table__, SportApi7TeamMap.__table__, SportApi7MatchMap.__table__,
             PlayerIdentity.__table__, PlayerProviderLink.__table__,
         ])
@@ -104,9 +104,9 @@ class SportApi7SyncTest(unittest.TestCase):
         report = sync_predicted_lineups(self.session, client, now=now, leagues=[135], load_models=False)
         return report, transport
 
-    def _snapshot(self, fixture_id: int) -> FotmobLineupSnapshot:
-        return self.session.execute(select(FotmobLineupSnapshot).where(FotmobLineupSnapshot.fixture_id == fixture_id)
-                                    .order_by(FotmobLineupSnapshot.id.desc())).scalars().first()
+    def _snapshot(self, fixture_id: int) -> LineupSnapshot:
+        return self.session.execute(select(LineupSnapshot).where(LineupSnapshot.fixture_id == fixture_id)
+                                    .order_by(LineupSnapshot.id.desc())).scalars().first()
 
     def test_maps_teams_matches_and_players_then_validates(self):
         report, transport = self._run(_routes())
@@ -125,8 +125,8 @@ class SportApi7SyncTest(unittest.TestCase):
         self.assertEqual(snap.mapped_starters, 22)
         self.assertNotIn("statistics", snap.payload["home"]["players"][0])
         self.assertEqual(report["validated"], 1)
-        absent = self.session.execute(select(FotmobLineupPlayer).where(
-            FotmobLineupPlayer.snapshot_id == snap.id, FotmobLineupPlayer.role == "unavailable")).scalars().all()
+        absent = self.session.execute(select(LineupPlayer).where(
+            LineupPlayer.snapshot_id == snap.id, LineupPlayer.role == "unavailable")).scalars().all()
         self.assertEqual(sorted(p.unavailability_type for p in absent), ["missing:1", "missing:1"])
         self.assertEqual(self._snapshot(98).reliability, "rejected")
         self.assertEqual(report["no_lineup"], 1)
@@ -136,7 +136,6 @@ class SportApi7SyncTest(unittest.TestCase):
         self.assertEqual(ids.api_id_for(self.session, "sportapi7", 9101), 101)
         payload = lineups.lineup_for_fixture(self.session, 99, prefer="predicted")
         self.assertEqual(payload["source"], "sportapi7")
-        self.assertIsNone(payload["teams"][0]["starters"][0]["fotmob_id"])
         self.assertEqual(payload["teams"][0]["starters"][0]["provider_player_id"], 9101)
 
         again, transport = self._run(_routes(), now=NOW + timedelta(hours=1))
@@ -157,8 +156,6 @@ class SportApi7SyncTest(unittest.TestCase):
         learned = lineups.learn_from_official(self.session, 99)
         self.assertEqual(learned["eliminated"], 1)
         self.assertEqual(ids.api_id_for(self.session, "sportapi7", 9111), 150)
-        fotmob = self.session.query(func.count(PlayerProviderLink.id)).filter_by(provider="fotmob").scalar()
-        self.assertEqual(fotmob, 0)
 
     def test_players_of_another_team_reject_the_snapshot(self):
         routes = _routes()
