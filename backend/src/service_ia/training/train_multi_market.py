@@ -4,6 +4,7 @@ import json
 import logging
 import os
 from dataclasses import dataclass
+from datetime import datetime, timezone
 from typing import Any, Optional
 
 import joblib
@@ -26,7 +27,18 @@ from src.ml.evaluation.probability_metrics import (
     grouped_probability_report,
     temporal_oof_probabilities,
 )
-from src.ml.calibration.calibration_service import CalibrationService
+from src.ml.calibration.calibration_service import DEFAULT_PROBABILITY_CLIP, CalibrationService
+from src.ml.markets.esiti_derivations import Derived1x2Binary
+from src.ml.markets.profile_datasets import build_profile_dataset
+from src.ml.serving.feature_profiles import (
+    FEATURE_SET_DC_FROM_1X2,
+    FEATURE_SET_GG_WIDE,
+    FEATURE_SET_LEGACY,
+    LABEL_1X2_COLUMN,
+    feature_set_extra,
+    feature_set_of_run,
+    resolve_feature_set,
+)
 from src.ml.evaluation.same_fold_gate import SameFoldGatePolicy, compare_on_same_folds
 from src.ml.validation.promotion_cv import (
     PROMOTION_CV_STRATIFIED_SHUFFLE,
@@ -36,7 +48,7 @@ from src.ml.validation.promotion_cv import (
 )
 from src.service_ia.pre_processing.feature_selection import FeatureSelectionService
 from src.service_ia.training.market_service.filter_market_service import FilterMarketService
-from src.service_ia.training.model_paths import destination_subdir
+from src.service_ia.training.model_paths import destination_subdir, relative_to_best_models
 from src.storage import bucket_store
 from src.service_ia.training.utility_training.save_load import SaveLoad
 
@@ -112,10 +124,18 @@ def _production_for_comparison(market: str) -> dict[str, Any]:
             "run_id": run.get("run_id"),
             "estimator": load_expert_estimator(run.get("model_path")),
             "columns": columns,
+            "feature_set": feature_set_of_run(run),
             "reason": None,
         }
     except Exception as exc:  # il gate degrada a "non eseguibile", mai blocca il training
         return {"reason": f"production non caricabile: {exc}"}
+
+
+def _frame_by_fixture(frame: pd.DataFrame, fixtures: Any) -> pd.DataFrame:
+    """`frame` (con `id_fixture`) riallineato alle righe del candidato: vuoto
+    dove quella partita non esiste nel dataset di `frame`."""
+    unique = frame.drop_duplicates(subset=["id_fixture"]).set_index("id_fixture")
+    return unique.reindex(pd.Index(fixtures)).reset_index(drop=True)
 
 
 def _same_fold_gate_for_market(
@@ -125,21 +145,55 @@ def _same_fold_gate_for_market(
     cv_splits: list[tuple[list[int], list[int]]],
     candidate_estimator: Any,
     cv_mode: str,
+    feature_set: str = FEATURE_SET_LEGACY,
+    fixtures: Optional[Any] = None,
+    seasons: Optional[list[int]] = None,
+    service: Optional[FilterMarketService] = None,
 ) -> dict[str, Any]:
     """Candidato e production riaddestrati sugli STESSI fold, confrontati
     (log loss, Brier, ECE) e col mercato senza margine dove le quote ci sono.
     Va chiamata PRIMA di salvare: il file della production potrebbe avere la
-    stessa chiave del candidato e verrebbe sovrascritto."""
+    stessa chiave del candidato e verrebbe sovrascritto.
+
+    Se la production e' stata addestrata con un profilo di feature diverso
+    da quello del candidato (`feature_set`), per lei si ricostruisce il SUO
+    dataset (stessa trasformazione con cui e' stata addestrata) e si
+    riallinea per partita: riaddestrata e valutata solo sulle partite per
+    cui il suo dataset esiste, confronto sulle righe comuni."""
     prod = _production_for_comparison(market)
     columns = prod.get("columns")
     reason = prod.get("reason")
     estimator = prod.get("estimator")
+    prod_feature_set = prod.get("feature_set", FEATURE_SET_LEGACY)
+    production_X = None
+    market_X = None
+    need_reference = estimator is not None and prod_feature_set != feature_set
+    need_market = feature_set == FEATURE_SET_GG_WIDE
+    try:
+        if (need_reference or need_market) and fixtures is not None:
+            svc = service or FilterMarketService()
+            legacy_frame = None
+            if need_reference:
+                reference = build_profile_dataset(svc, market, seasons, prod_feature_set)
+                if reference.empty:
+                    raise ValueError("dataset di riferimento della production vuoto")
+                production_X = _frame_by_fixture(reference, fixtures)
+                if prod_feature_set == FEATURE_SET_LEGACY:
+                    legacy_frame = production_X
+            if need_market:
+                market_X = legacy_frame if legacy_frame is not None else _frame_by_fixture(
+                    build_profile_dataset(svc, market, seasons, FEATURE_SET_LEGACY), fixtures
+                )
+    except Exception as exc:
+        estimator, production_X, market_X, reason = None, None, None, f"dataset della production non ricostruibile: {exc}"
+    frame_for_columns = production_X if production_X is not None else X
     if estimator is not None:
-        missing = [c for c in columns if c not in X.columns]
+        missing = [c for c in columns if c not in frame_for_columns.columns]
         if missing:
             estimator, reason = None, f"la production usa feature assenti dal dataset attuale: {missing[:5]}"
+    gate_market = "dc_from_1x2" if feature_set == FEATURE_SET_DC_FROM_1X2 else market
     return compare_on_same_folds(
-        market=market,
+        market=gate_market,
         X=X,
         y=y,
         splits=cv_splits,
@@ -150,6 +204,8 @@ def _same_fold_gate_for_market(
         production_unavailable_reason=reason,
         cv_mode=cv_mode,
         policy=SameFoldGatePolicy(),
+        production_X=production_X,
+        market_X=market_X,
     )
 
 
@@ -390,6 +446,8 @@ def _select_champion_via_model_search(
     selection_method: str = "kbest",
     search_strategy: str = "grid",
     random_search_iter: int = 10,
+    derived_1x2_outcome: Optional[str] = None,
+    include_stacking: bool = True,
 ) -> ModelSearchResult:
     """Grid (o randomized) search su `_model_space` (logistic/random_forest/
     random_forest_smote) + ensemble (voting/stacking) sui 2 migliori
@@ -407,12 +465,36 @@ def _select_champion_via_model_search(
     esaustivamente - stessa `_model_space`/stesso `cv_splits`/stesso
     criterio di ranking, cambia SOLO quante combinazioni vengono provate.
     `random_state=42` per riproducibilita' (stesso principio gia' seguito
-    ovunque nel progetto)."""
+    ovunque nel progetto).
+
+    `derived_1x2_outcome` (es. "1x", profilo `dc_from_1x2_v1`): ogni modello
+    dello spazio e' avvolto in `Derived1x2Binary`, che si addestra sul target
+    a tre classi contenuto nella colonna `y_1x2` di X (ignorando `y`) e
+    restituisce la probabilita' binaria derivata (P(1)+P(X)). Lo stacking con
+    `passthrough=True` riceverebbe `y_1x2` come feature (il target): con
+    questo profilo e' escluso, e `include_stacking=False` lo esclude anche
+    altrove (default True: comportamento storico)."""
     scorer = make_scorer(f1_score, average="weighted", zero_division=0)
     model_results: dict[str, dict[str, Any]] = {}
     fitted_estimators: dict[str, Any] = {}
+    if derived_1x2_outcome:
+        include_stacking = False
 
-    for model_name, (pipeline, grid) in _model_space(selection_method=selection_method, feature_count=X.shape[1]).items():
+    space = _model_space(selection_method=selection_method, feature_count=X.shape[1])
+    if derived_1x2_outcome:
+        space = {
+            name: (
+                Derived1x2Binary(pipe, label_column=LABEL_1X2_COLUMN, outcome=derived_1x2_outcome),
+                # `liblinear` non supporta il multiclasse (qui il target e' a tre classi).
+                {
+                    f"estimator__{key}": [v for v in values if v != "liblinear"] if key == "model__solver" else values
+                    for key, values in grid.items()
+                },
+            )
+            for name, (pipe, grid) in space.items()
+        }
+
+    for model_name, (pipeline, grid) in space.items():
         if search_strategy == "random":
             n_candidates = 1
             for values in grid.values():
@@ -497,6 +579,15 @@ def _select_champion_via_model_search(
         }
         fitted_estimators["voting"] = voting
 
+        if not include_stacking:
+            champion_name, champion_payload = max(model_results.items(), key=lambda kv: kv[1].get("selection_score", -1.0))
+            return ModelSearchResult(
+                champion_name=champion_name,
+                champion_estimator=fitted_estimators[champion_name],
+                model_results=model_results,
+                fitted_estimators=fitted_estimators,
+            )
+
         final_estimator = LogisticRegression(max_iter=2000, class_weight="balanced", random_state=42)
         stacking = StackingClassifier(
             estimators=[(top_names[0], est_a), (top_names[1], est_b)],
@@ -556,8 +647,24 @@ def train_market(
     feature_columns: Optional[list[str]] = None,
     search_strategy: str = "grid",
     random_search_iter: int = 10,
+    feature_set: Optional[str] = None,
+    prob_clip: Optional[float] = None,
+    include_stacking: bool = True,
 ) -> MarketTrainResult:
-    """`feature_columns` (2026-09-13) restringe il training a un sottoinsieme
+    """`feature_set` (2026-12-07, agente calcio-integrazione): profilo di
+    feature con cui il mercato e' addestrato, vedi
+    `src/ml/serving/feature_profiles.py`. `None` = profilo di default del
+    mercato (goal_no_goal: dataset largo; under_over_3_5: xG vuoto; dc:
+    derivata dalla 1X2; gli altri legacy); `"legacy"` riesegue
+    l'impostazione precedente (per confronto). Il profilo e' salvato nel
+    registry (`extra["feature_set"]`) ed e' quello che il serving usa per
+    ricostruire le feature del modello.
+
+    `prob_clip`: limite [clip, 1-clip] delle probabilita' calibrate
+    (default `DEFAULT_PROBABILITY_CLIP` = 0,02; 0 = nessun limite, come i
+    modelli precedenti).
+
+    `feature_columns` (2026-09-13) restringe il training a un sottoinsieme
     ESPLICITO di colonne, invece di partire da tutte quelle che il builder
     produce.
 
@@ -576,7 +683,15 @@ def train_market(
     meta finiscono nel bacino di partenza.
     """
     service = FilterMarketService()
-    df = service.build_dataset(market=market, seasons=seasons)
+    # Un elenco esplicito di colonne (`feature_columns`, gli script di promozione
+    # manuale) si riferisce al dataset di sempre: senza un profilo esplicito
+    # resta `legacy`, cosi' quegli script continuano a funzionare.
+    resolved_feature_set = resolve_feature_set(
+        market, feature_set if feature_set is not None else (FEATURE_SET_LEGACY if feature_columns else None)
+    )
+    derived_outcome = "1x" if resolved_feature_set == FEATURE_SET_DC_FROM_1X2 else None
+    clip = DEFAULT_PROBABILITY_CLIP if prob_clip is None else float(prob_clip)
+    df = build_profile_dataset(service, market, seasons, resolved_feature_set)
 
     if df.empty:
         return MarketTrainResult(
@@ -598,6 +713,7 @@ def train_market(
     y = df["y"].astype(int)
     season_series = df["season"] if "season" in df.columns else pd.Series([None] * len(df))
     league_series = df["league"] if "league" in df.columns else pd.Series([None] * len(df))
+    fixtures = df["id_fixture"].to_numpy() if "id_fixture" in df.columns else None
     X = df.drop(columns=["y", "market"], errors="ignore")
     X = X.drop(columns=["id_fixture", "season", "league", "prediction_at"], errors="ignore")
 
@@ -608,9 +724,12 @@ def train_market(
             # colonne del previsto: un nome sbagliato qui produrrebbe un
             # modello diverso da quello misurato, senza alcun segnale.
             raise ValueError(f"Colonne richieste assenti dal dataset di {market}: {mancanti}")
-        X = X[list(feature_columns)]
+        X = X[list(feature_columns) + ([LABEL_1X2_COLUMN] if derived_outcome else [])]
 
-    feature_names = X.columns.tolist()
+    # `y_1x2` e' il target a tre classi del profilo dc: sta in X solo perche'
+    # `Derived1x2Binary` lo legge in fit; non e' una feature e non va ne'
+    # registrata ne' attesa in previsione.
+    feature_names = [c for c in X.columns if c != LABEL_1X2_COLUMN]
 
     if X.empty:
         return MarketTrainResult(
@@ -657,6 +776,8 @@ def train_market(
         selection_method=selection_method,
         search_strategy=search_strategy,
         random_search_iter=random_search_iter,
+        derived_1x2_outcome=derived_outcome,
+        include_stacking=include_stacking,
     )
     model_results = search_result.model_results
     champion_name = search_result.champion_name
@@ -671,6 +792,7 @@ def train_market(
         "post_metrics": None,
         "sample_size": len(df),
         "calibrator_path": None,
+        "prob_clip": clip,
     }
 
     try:
@@ -679,6 +801,7 @@ def train_market(
             X=X,
             y=y,
             cv_splits=cv_splits,
+            prob_clip=clip,
         )
         champion_estimator = calibration_result.calibrator
         calibration_payload.update(
@@ -690,6 +813,7 @@ def train_market(
                 "negatives": calibration_result.negatives,
                 "pre_metrics": calibration_result.pre_metrics,
                 "post_metrics": calibration_result.post_metrics,
+                "post_metrics_clipped": calibration_result.post_metrics_clipped,
             }
         )
     except Exception as calibration_exc:
@@ -706,6 +830,10 @@ def train_market(
                 cv_splits=cv_splits,
                 candidate_estimator=champion_estimator,
                 cv_mode=promotion_cv_mode,
+                feature_set=resolved_feature_set,
+                fixtures=fixtures,
+                seasons=seasons,
+                service=service,
             )
         except Exception as gate_exc:
             logging.exception("Confronto sugli stessi fold non eseguito per %s", market)
@@ -714,10 +842,17 @@ def train_market(
     if save_model:
         champion_prob_metrics = champion_payload.get("probability_metrics") or {}
         sotto = destination_subdir(market)
-        relativo_modello = os.path.join(sotto, f"{market}_champion") if sotto else f"{market}_champion"
-        relativo_calibratore = (
-            os.path.join(sotto, f"{market}_champion_calibrator") if sotto else f"{market}_champion_calibrator"
-        )
+        nome_modello, nome_calibratore = f"{market}_champion", f"{market}_champion_calibrator"
+        if _model_key_protected(market, sotto, nome_modello, resolved_feature_set):
+            # Il file con la chiave fissa e' quello di un modello che il
+            # serving o un rollback possono ancora usare (production/champion)
+            # o e' stato addestrato con un altro profilo di feature: scriverci
+            # sopra darebbe un modello nuovo servito con i metadati vecchi.
+            suffisso = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%S")
+            nome_modello, nome_calibratore = f"{nome_modello}_{suffisso}", f"{nome_calibratore}_{suffisso}"
+            logging.info("Chiave modello protetta per %s: salvo come %s", market, nome_modello)
+        relativo_modello = os.path.join(sotto, nome_modello) if sotto else nome_modello
+        relativo_calibratore = os.path.join(sotto, nome_calibratore) if sotto else nome_calibratore
         if calibration_payload.get("enabled"):
             calibrator_key = f"best_models/{relativo_calibratore.replace(os.sep, '/')}.pkl"
             bucket_store.put_joblib(calibrator_key, champion_estimator)
@@ -742,6 +877,10 @@ def train_market(
                 "post_calibration_log_loss": ((calibration_payload.get("post_metrics") or {}).get("log_loss") if calibration_payload.get("post_metrics") else None),
                 "pre_calibration_brier": ((calibration_payload.get("pre_metrics") or {}).get("brier") if calibration_payload.get("pre_metrics") else None),
                 "post_calibration_brier": ((calibration_payload.get("post_metrics") or {}).get("brier") if calibration_payload.get("post_metrics") else None),
+                "post_calibration_log_loss_clipped": (calibration_payload.get("post_metrics_clipped") or {}).get("log_loss"),
+                "post_calibration_brier_clipped": (calibration_payload.get("post_metrics_clipped") or {}).get("brier"),
+                "prob_clip": clip,
+                "feature_set": resolved_feature_set,
                 "model_family": champion_name,
                 "promotion_cv": promotion_cv_mode,
                 "same_fold_gate": same_fold_gate,
@@ -760,6 +899,7 @@ def train_market(
                 "selection_in_pipeline": True,
                 "grouped_metrics": champion_payload.get("grouped_metrics", []),
                 "calibration": calibration_payload,
+                **feature_set_extra(resolved_feature_set),
             },
         )
 
@@ -784,6 +924,7 @@ def train_market(
             "input_features": len(feature_names),
             "selected_features": len(champion_selected_features),
             "calibration": calibration_payload,
+            "feature_set": resolved_feature_set,
             "models": model_results,
         },
         estimator=champion_estimator,
@@ -791,6 +932,36 @@ def train_market(
 
 
 DEFAULT_MARKETS = ["h2h", "under_over_2_5", "goal_no_goal", "corners", "cards", "dc"]
+
+
+def _model_key_protected(market: str, subdir: str, model_name: str, feature_set: str) -> bool:
+    """True se scrivere `<subdir>/<model_name>.pkl` sovrascriverebbe un file
+    ancora in uso: referenziato da un run in stage production/champion
+    (servito oggi o bersaglio di un rollback) oppure da un run addestrato con
+    un profilo di feature diverso da `feature_set`. I run solo `candidate`
+    con lo stesso profilo restano sovrascrivibili, come sempre (nessuna
+    crescita del bucket quando non serve). Mai solleva: se il registry non e'
+    leggibile restituisce True (meglio un file in piu' che uno distrutto)."""
+    target = f"{subdir}/{model_name}.pkl" if subdir else f"{model_name}.pkl"
+    target = target.replace("\\", "/")
+    try:
+        from src.service_ia.training.model_registry import ModelRegistry
+
+        for run in ModelRegistry().tail(limit=1000, market=market):
+            if relative_to_best_models(str(run.get("model_path") or "")) != target:
+                continue
+            stage = str(run.get("current_stage") or run.get("stage") or "candidate").lower()
+            if stage in ("production", "champion"):
+                return True
+            try:
+                if feature_set_of_run(run) != feature_set:
+                    return True
+            except ValueError:
+                return True
+        return False
+    except Exception:
+        logging.exception("Registry non leggibile: chiave modello trattata come protetta (%s)", market)
+        return True
 
 
 def markets_in_production(candidates: list[str]) -> list[str]:

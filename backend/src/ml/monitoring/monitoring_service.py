@@ -32,6 +32,7 @@ import datetime as dt
 from typing import Any, Optional
 
 from src.ml.evaluation.probability_metrics import compute_probability_metrics
+from src.ml.serving.feature_profiles import build_model_input, feature_set_of_run, source_market
 from src.ml.monitoring.monitoring_policy import (
     DEFAULT_MONITORING_THRESHOLDS,
     MonitoringThresholds,
@@ -268,13 +269,21 @@ class MonitoringService:
 
         presence_counts: dict[str, int] = {feature: 0 for feature in expected_features}
         sampled_frames = 0
+        # Il frame si costruisce come lo costruisce il serving per QUESTO
+        # modello (profilo di feature del run: mercato-sorgente e colonne
+        # prodotte dal profilo), altrimenti la coverage misurerebbe un frame
+        # diverso da quello che il modello riceve davvero.
+        feature_set = feature_set_of_run(active)
+        source = source_market(market, feature_set)
         for fixture_id in fixture_ids:
-            frame = self.filter_service.build_prediction_frame(market=market, fixture_id=fixture_id)
+            frame = self.filter_service.build_prediction_frame(market=source, fixture_id=fixture_id)
             if frame is None or frame.empty:
                 continue
             sampled_frames += 1
+            _X, absent = build_model_input(frame, expected_features, feature_set)
+            absent_set = set(absent)
             for feature in expected_features:
-                if feature in frame.columns:
+                if feature not in absent_set:
                     presence_counts[feature] += 1
 
         coverage = compute_feature_coverage(

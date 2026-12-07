@@ -64,7 +64,7 @@ def market_fair_1x2(frame: pd.DataFrame) -> pd.DataFrame:
     return out
 
 
-class Derived1x2Binary(BaseEstimator, ClassifierMixin):
+class Derived1x2Binary(ClassifierMixin, BaseEstimator):
     """Adatta un classificatore 1X2 a tre classi al contratto binario del gate
     (`fit(X, y)` / `predict_proba` -> [P(0), P(1)]).
 
@@ -108,7 +108,7 @@ class Derived1x2Binary(BaseEstimator, ClassifierMixin):
         return (self.predict_proba(X)[:, 1] >= 0.5).astype(int)
 
 
-class TemporalHoldoutCalibrated(BaseEstimator, ClassifierMixin):
+class TemporalHoldoutCalibrated(ClassifierMixin, BaseEstimator):
     """Calibrazione binaria con coda temporale: il modello e' addestrato sulle
     prime `1 - holdout_frac` righe di training e il calibratore (sigmoide su
     logit oppure isotonica) sulle ultime `holdout_frac`, mai viste dal modello.

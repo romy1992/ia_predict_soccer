@@ -31,6 +31,8 @@ from sklearn.metrics import f1_score
 
 from src.ml.evaluation.probability_metrics import champion_probability_score, compute_probability_metrics
 from src.ml.experts.direct.direct_market_expert import DirectMarketExpert
+from src.ml.markets.goal_no_goal_wide import build_wide_rows
+from src.ml.serving.feature_profiles import FEATURE_SET_GG_WIDE, FEATURE_SET_LEGACY
 from src.ml.experts.goal_distribution.goal_distribution_expert import (
     LEAGUE_AVG_GOALS_DEFAULT,
     GoalDistributionExpert,
@@ -230,13 +232,25 @@ def benchmark_btts_approaches(
 # ---------------------------------------------------------------------------
 
 
-def build_goal_no_goal_frame_from_records(matches: list[dict[str, Any]]) -> pd.DataFrame:
+def build_goal_no_goal_frame_from_records(
+    matches: list[dict[str, Any]], feature_set: str = FEATURE_SET_LEGACY
+) -> pd.DataFrame:
     """Dataset (feature odds/mean_stats + target BTTS reale) per il mercato
     diretto 'goal_no_goal': STESSA estrazione feature di `FilterMarketService`
-    (nessuna duplicazione di logica), ordinato temporalmente."""
+    (nessuna duplicazione di logica), ordinato temporalmente.
+
+    `feature_set` = profilo del direct expert (`DirectMarketExpert.feature_set`):
+    `gg_wide_v1` costruisce le righe come il suo training (feature delle quote
+    Under/Over 2,5, target dai gol); `legacy` = le sei quote Goal/No Goal."""
     service = FilterMarketService()
-    rows = [service._build_row(match=match, market=DIRECT_MARKET_NAME, with_target=True) for match in matches]
-    rows = [row for row in rows if row]
+    if feature_set == FEATURE_SET_GG_WIDE:
+        wide = build_wide_rows(matches, service=service, keep_missing=False)
+        if wide.empty:
+            return pd.DataFrame()
+        rows = wide.to_dict("records")
+    else:
+        rows = [service._build_row(match=match, market=DIRECT_MARKET_NAME, with_target=True) for match in matches]
+        rows = [row for row in rows if row]
     if not rows:
         return pd.DataFrame()
 
@@ -290,7 +304,9 @@ def build_btts_evaluation_frame(
     interfaccia di `DirectMarketExpert`, EXP-05) ed eventualmente
     `.feature_names` per il riordino colonne.
     """
-    direct_frame = build_goal_no_goal_frame_from_records(matches)
+    direct_frame = build_goal_no_goal_frame_from_records(
+        matches, feature_set=getattr(direct_expert, "feature_set", FEATURE_SET_LEGACY)
+    )
     if direct_frame.empty:
         return pd.DataFrame()
 

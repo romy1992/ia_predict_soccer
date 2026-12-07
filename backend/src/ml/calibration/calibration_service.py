@@ -1,14 +1,59 @@
 from __future__ import annotations
 
 from dataclasses import dataclass, field
-from typing import Any
+from typing import Any, Optional
 
 import numpy as np
 import pandas as pd
-from sklearn.base import clone
+from sklearn.base import BaseEstimator, ClassifierMixin, clone
 from sklearn.calibration import CalibratedClassifierCV
 
 from src.ml.evaluation.probability_metrics import compute_probability_metrics, temporal_oof_probabilities
+
+
+# Limite delle probabilita' calibrate dei mercati di `train_market`
+# (2026-12-07, agente calcio-integrazione). La calibrazione isotonica produce
+# gradini che toccano 0 e 1 esatti: su Under/Over 2,5 27 righe di test con
+# p=1,0, log loss 0,6780 dopo la calibrazione contro 0,6719 prima e 0,6718
+# limitando a [0,02, 0,98]. Una probabilita' calibrata di 0 o 1 non e' mai
+# difendibile su una partita di calcio e un errore su di essa costa
+# log(1e-15) nel log loss.
+DEFAULT_PROBABILITY_CLIP = 0.02
+
+
+class ClippedProbabilityCalibrator(ClassifierMixin, BaseEstimator):
+    """Avvolge un calibratore binario e limita P(classe 1) a [clip, 1-clip].
+
+    Fa parte del modello salvato: serving e training applicano lo stesso
+    limite senza alcun marcatore a parte (i modelli vecchi, senza questo
+    involucro, restano com'erano). `predict_proba` ritorna [1-p, p].
+    """
+
+    def __init__(self, estimator, clip: float = DEFAULT_PROBABILITY_CLIP):
+        self.estimator = estimator
+        self.clip = clip
+
+    def fit(self, X, y):
+        self.estimator_ = clone(self.estimator).fit(X, y)
+        self.classes_ = np.asarray(self.estimator_.classes_)
+        return self
+
+    @classmethod
+    def from_fitted(cls, fitted_estimator, clip: float = DEFAULT_PROBABILITY_CLIP) -> "ClippedProbabilityCalibrator":
+        wrapper = cls(estimator=fitted_estimator, clip=clip)
+        wrapper.estimator_ = fitted_estimator
+        wrapper.classes_ = np.asarray(fitted_estimator.classes_)
+        return wrapper
+
+    def predict_proba(self, X) -> np.ndarray:
+        raw = np.asarray(self.estimator_.predict_proba(X), dtype=float)
+        if raw.ndim != 2 or raw.shape[1] != 2:
+            raise ValueError("ClippedProbabilityCalibrator gestisce solo il caso binario")
+        p1 = np.clip(raw[:, 1], self.clip, 1.0 - self.clip)
+        return np.column_stack([1.0 - p1, p1])
+
+    def predict(self, X) -> np.ndarray:
+        return self.classes_[(self.predict_proba(X)[:, 1] >= 0.5).astype(int)]
 
 
 @dataclass
@@ -30,6 +75,11 @@ class CalibrationResult:
     pre_y_true: np.ndarray = field(default_factory=lambda: np.array([]))
     post_probabilities: np.ndarray = field(default_factory=lambda: np.array([]))
     post_y_true: np.ndarray = field(default_factory=lambda: np.array([]))
+    # Metriche OOF dopo la calibrazione con le probabilita' limitate a
+    # [clip, 1-clip] (None se `prob_clip` non e' stato richiesto): rende
+    # misurabile, ad ogni training, cosa fa il limite su QUEL mercato.
+    post_metrics_clipped: Optional[dict[str, Any]] = None
+    prob_clip: float = 0.0
 
 
 class CalibrationService:
@@ -104,7 +154,14 @@ class CalibrationService:
         X: pd.DataFrame,
         y: pd.Series,
         cv_splits: list[tuple[list[int], list[int]]],
+        prob_clip: float = 0.0,
     ) -> CalibrationResult:
+        """`prob_clip` > 0: il calibratore restituito limita P(classe 1) a
+        [prob_clip, 1 - prob_clip] (`ClippedProbabilityCalibrator`) e le
+        metriche `post_metrics_clipped` sono calcolate sulle stesse
+        probabilita' OOF limitate. Default 0.0: comportamento invariato."""
+        if not 0.0 <= prob_clip < 0.5:
+            raise ValueError("prob_clip deve stare in [0, 0.5)")
         if X.empty or y.empty:
             raise ValueError("Dataset vuoto: impossibile calibrare")
 
@@ -145,8 +202,16 @@ class CalibrationService:
         post_y = post_frame["y_true"].astype(int).to_numpy()
         post_metrics = compute_probability_metrics(y_true=post_y, probabilities=post_p1, n_bins=10)
 
+        post_metrics_clipped = None
+        if prob_clip > 0.0:
+            post_metrics_clipped = compute_probability_metrics(
+                y_true=post_y, probabilities=np.clip(post_p1, prob_clip, 1.0 - prob_clip), n_bins=10
+            )
+
         calibrator = CalibratedClassifierCV(estimator=clone(estimator), method=method, cv=3)
         calibrator.fit(X, y)
+        if prob_clip > 0.0:
+            calibrator = ClippedProbabilityCalibrator.from_fitted(calibrator, clip=prob_clip)
 
         positives = int((y == 1).sum())
         negatives = int((y == 0).sum())
@@ -162,5 +227,7 @@ class CalibrationService:
             pre_y_true=pre_y,
             post_probabilities=post_p1,
             post_y_true=post_y,
+            post_metrics_clipped=post_metrics_clipped,
+            prob_clip=float(prob_clip),
         )
 

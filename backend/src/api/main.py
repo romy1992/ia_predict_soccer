@@ -96,6 +96,7 @@ from src.data.quality_report_service import DataQualityService
 from src.ml.ensemble.model_consensus import build_model_consensus_for_fixture
 from src.ml.monitoring.monitoring_service import MonitoringService
 from src.ml.registry.promotion_policy import DEFAULT_PROMOTION_POLICY
+from src.ml.serving.feature_profiles import build_model_input, feature_set_of_run, source_market
 from src.oracle.betslip.pick_pool import PickPoolPolicy
 from src.oracle.betslip.pick_pool_service import PickPoolService
 from src.oracle.betslip.betslip_service import BetslipService
@@ -672,19 +673,21 @@ def predict(market: str, payload: PredictRequest) -> PredictResponse:
         # chiamante sa che vale la pena ritentare.
         raise HTTPException(status_code=503, detail=f"Impossibile caricare il modello dal bucket: {exc}") from exc
 
+    # Ogni modello riceve la trasformazione con cui e' stato addestrato
+    # (`extra["feature_set"]` del registry; assente = legacy, come prima): le
+    # righe possono venire dalle quote di un altro mercato (Goal/No Goal largo
+    # -> Under/Over 2,5, doppia chance da 1X2 -> h2h) e l'xG assente puo'
+    # restare vuoto invece di 0.
+    try:
+        feature_set = feature_set_of_run(active)
+    except ValueError as exc:
+        raise HTTPException(status_code=500, detail=str(exc)) from exc
     builder = FilterMarketService()
-    frame = builder.build_prediction_frame(market=market, fixture_id=payload.fixture_id)
+    frame = builder.build_prediction_frame(market=source_market(market, feature_set), fixture_id=payload.fixture_id)
     if frame is None or frame.empty:
         raise HTTPException(status_code=404, detail=f"Fixture non trovata o feature insufficienti: {payload.fixture_id}")
 
-    X = frame.drop(columns=["market", "id_fixture", "season", "league", "prediction_at"], errors="ignore")
-
-    selected_features = active.get("feature_names") or []
-    if selected_features:
-        for feature in selected_features:
-            if feature not in X.columns:
-                X[feature] = 0.0
-        X = X[selected_features]
+    X, _absent = build_model_input(frame, active.get("feature_names") or [], feature_set)
 
     pred, prob = _extract_probability(model=model, X=X)
 

@@ -24,6 +24,7 @@ from typing import Any, Optional
 import joblib
 import numpy as np
 
+from src.ml.serving.feature_profiles import FEATURE_SET_LEGACY, feature_set_of_run
 from src.service_ia.training.model_paths import load_expert_estimator
 from src.service_ia.training.model_registry import ModelRegistry
 
@@ -100,6 +101,10 @@ class DirectMarketExpert:
     feature_names: list[str] = field(default_factory=list)
     run_id: Optional[str] = None
     stage: Optional[str] = None
+    # Profilo di feature del modello (`extra["feature_set"]` del registry):
+    # dice a chi costruisce X da quali quote prendere le righe e come trattare
+    # i vuoti. `legacy` = modelli precedenti a questo marcatore.
+    feature_set: str = FEATURE_SET_LEGACY
 
     def __post_init__(self) -> None:
         if self.market not in DIRECT_MARKET_SPECS:
@@ -159,9 +164,18 @@ class DirectMarketExpert:
             feature_names=list(run.get("feature_names") or []),
             run_id=run.get("run_id"),
             stage=run.get("current_stage") or run.get("stage"),
+            feature_set=feature_set_of_run(run),
         )
 
     @classmethod
-    def from_estimator(cls, market: str, estimator: Any, feature_names: Optional[list[str]] = None) -> "DirectMarketExpert":
+    def from_estimator(
+        cls,
+        market: str,
+        estimator: Any,
+        feature_names: Optional[list[str]] = None,
+        feature_set: str = FEATURE_SET_LEGACY,
+    ) -> "DirectMarketExpert":
         """Costruzione diretta (utile nei test, senza toccare registry/disco)."""
-        return cls(market=market, estimator=estimator, feature_names=list(feature_names or []))
+        return cls(
+            market=market, estimator=estimator, feature_names=list(feature_names or []), feature_set=feature_set
+        )

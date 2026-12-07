@@ -8,6 +8,7 @@ from typing import Any, Optional
 import numpy as np
 import pandas as pd
 
+from src.ml.serving.feature_profiles import build_model_input, feature_set_of_run, source_market
 from src.repository.match_prediction_snapshot_repository import MatchPredictionSnapshotRepository
 from src.service_ia.model.match import MatchPredictionSnapshot
 from src.service_ia.training.market_service.filter_market_service import FilterMarketService
@@ -276,13 +277,32 @@ class PredictionSnapshotService:
         else:
             markets_needing_compute = list(markets)
 
+        # Il modello di ogni mercato dice da quali quote costruire la riga di
+        # feature (`extra["feature_set"]`: Goal/No Goal largo parte da Under/Over
+        # 2,5, la doppia chance da 1X2 parte da h2h; i modelli senza marcatore
+        # usano il proprio mercato, come sempre). I frame si costruiscono UNA
+        # volta per mercato-sorgente.
+        model_meta_by_market: dict[str, Optional[dict[str, Any]]] = {}
+        feature_set_by_market: dict[str, str] = {}
+        for market in markets_needing_compute:
+            meta = self._latest_model_for_market(market)
+            model_meta_by_market[market] = meta
+            try:
+                feature_set_by_market[market] = feature_set_of_run(meta)
+            except ValueError:
+                logging.warning("Predizione fixture=%s mercato=%s saltata: feature_set sconosciuto nel registry", fixture_id, market)
+                model_meta_by_market[market] = None
+                feature_set_by_market[market] = "legacy"
+        source_by_market = {m: source_market(m, feature_set_by_market[m]) for m in markets_needing_compute}
+        source_markets = list(dict.fromkeys(source_by_market.values()))
+
         if db_match is not None:
-            frames = self.filter_service.build_prediction_frames_from_match(db_match, markets_needing_compute)
+            frames = self.filter_service.build_prediction_frames_from_match(db_match, source_markets)
         else:
-            frames = self.filter_service.build_prediction_frames(fixture_id=fixture_id, markets=markets_needing_compute)
+            frames = self.filter_service.build_prediction_frames(fixture_id=fixture_id, markets=source_markets)
 
         for market in markets_needing_compute:
-            model_meta = self._latest_model_for_market(market)
+            model_meta = model_meta_by_market.get(market)
             if not model_meta:
                 logging.info("Predizione fixture=%s mercato=%s saltata: nessun modello utilizzabile nel registry", fixture_id, market)
                 continue
@@ -298,28 +318,24 @@ class PredictionSnapshotService:
                 logging.warning("Predizione fixture=%s mercato=%s saltata: file modello non trovato (%s)", fixture_id, market, model_meta.get("model_path"))
                 continue
 
-            frame = frames.get(market)
+            frame = frames.get(source_by_market[market])
             if frame is None or frame.empty:
                 logging.info("Predizione fixture=%s mercato=%s saltata: nessuna riga di feature costruita", fixture_id, market)
                 continue
 
-            X = frame.drop(columns=["market", "id_fixture", "season", "league", "prediction_at"], errors="ignore")
             selected_features = model_meta.get("feature_names") or []
-            absent: list[str] = []
-            if selected_features:
-                absent = [name for name in selected_features if name not in X.columns]
-                if absent:
-                    # Una feature attesa dal modello ma assente dal frame vale 0.0:
-                    # in training lo stesso dato mancante puo' avere un altro
-                    # valore (imputazione). Il log rende misurabile quanto spesso
-                    # succede, prima di decidere se cambiare il riempimento.
-                    logging.info(
-                        "Predizione fixture=%s mercato=%s: %s feature su %s assenti dal frame, riempite con 0.0 (es. %s)",
-                        fixture_id, market, len(absent), len(selected_features), ", ".join(absent[:5]),
-                    )
-                for feature_name in absent:
-                    X[feature_name] = 0.0
-                X = X[selected_features]
+            # Una feature attesa dal modello ma assente dal frame vale 0.0 (come
+            # nel training, dove il mancante era 0); per i profili con xG vuoto
+            # la trasformazione e' applicata dopo, identica al training.
+            X, absent = build_model_input(frame, selected_features, feature_set_by_market[market])
+            if absent:
+                # In training lo stesso dato mancante puo' avere un altro valore
+                # (imputazione). Il log rende misurabile quanto spesso succede,
+                # prima di decidere se cambiare il riempimento.
+                logging.info(
+                    "Predizione fixture=%s mercato=%s: %s feature su %s assenti dal frame, riempite con 0.0 (es. %s)",
+                    fixture_id, market, len(absent), len(selected_features), ", ".join(absent[:5]),
+                )
 
             model_run_id = model_meta.get("run_id")
             fingerprint = compute_feature_fingerprint(X)

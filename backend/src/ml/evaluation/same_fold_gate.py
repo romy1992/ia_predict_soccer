@@ -87,14 +87,29 @@ def fold_probabilities(
     y: pd.Series,
     splits: Sequence[tuple[Sequence[int], Sequence[int]]],
     columns: Optional[Sequence[str]] = None,
+    require_complete: bool = False,
+    min_train_rows: int = 0,
+    min_test_rows: int = 0,
 ) -> pd.DataFrame:
     """Riaddestra un clone su ogni training e predice il test: colonne
-    fold, index (posizione in X), probability, y_true."""
+    fold, index (posizione in X), probability, y_true.
+
+    `require_complete=True` (profili di feature diversi, es. Goal/No Goal
+    sul dataset largo contro il modello a sole quote Goal/No Goal): il
+    modello e' addestrato e valutato SOLO sulle righe di X senza vuoti, cioe'
+    sulle partite per cui il suo dataset esiste; i fold con meno di
+    `min_train_rows` righe di training o `min_test_rows` di test saltano."""
     Xc = X[list(columns)] if columns else X
+    complete = Xc.notna().all(axis=1).to_numpy() if require_complete else None
     frames = []
     for fold, (train_idx, test_idx) in enumerate(splits):
         train_idx = list(train_idx)
         test_idx = list(test_idx)
+        if complete is not None:
+            train_idx = [i for i in train_idx if complete[i]]
+            test_idx = [i for i in test_idx if complete[i]]
+            if len(train_idx) < min_train_rows or len(test_idx) < min_test_rows:
+                continue
         if not train_idx or not test_idx or y.iloc[train_idx].nunique() < 2:
             continue
         model = clone(estimator)
@@ -172,8 +187,22 @@ def compare_on_same_folds(
     production_unavailable_reason: Optional[str] = None,
     cv_mode: str = "temporal",
     policy: SameFoldGatePolicy = SameFoldGatePolicy(),
+    production_X: Optional[pd.DataFrame] = None,
+    production_min_train_rows: int = 200,
+    production_min_test_rows: int = 30,
+    market_X: Optional[pd.DataFrame] = None,
+    min_market_coverage: float = MIN_MARKET_COVERAGE,
 ) -> dict[str, Any]:
-    """Esito serializzabile. `passed`: True/False; None = confronto non
+    """`production_X` (stesse righe e stesso ordine di X, vuoti dove la
+    produzione non ha il dato): il modello in uso ha un profilo di feature
+    diverso dal candidato (es. 6 quote Goal/No Goal contro dataset largo,
+    xG a 0 contro xG vuoto) e viene riaddestrato/valutato sulle SUE colonne
+    e sulle sole righe per cui esistono; il confronto resta sulle righe
+    comuni ai due. Senza `production_X` entrambi usano X, come prima.
+    `market_X` (stesse righe di X): dove leggere le quote per la probabilita'
+    del mercato senza margine, se X non le contiene (Goal/No Goal largo).
+
+    Esito serializzabile. `passed`: True/False; None = confronto non
     eseguibile (nessuna produzione, o produzione non valutabile) e in quel
     caso `reasons` dice perche': il chiamante non deve inventare un verdetto."""
     result: dict[str, Any] = {
@@ -207,7 +236,17 @@ def compare_on_same_folds(
     if production_estimator is None:
         result["reasons"].append(production_unavailable_reason or "nessun modello in uso con cui confrontare")
     else:
-        prod = fold_probabilities(production_estimator, X, y, splits, production_columns)
+        if production_X is not None:
+            if len(production_X) != len(X):
+                raise ValueError("production_X deve avere le stesse righe di X")
+            prod = fold_probabilities(
+                production_estimator, production_X, y, splits, production_columns,
+                require_complete=True,
+                min_train_rows=production_min_train_rows,
+                min_test_rows=production_min_test_rows,
+            )
+        else:
+            prod = fold_probabilities(production_estimator, X, y, splits, production_columns)
         if prod.empty:
             result["reasons"].append("nessun fold valido per il modello in uso")
         else:
@@ -242,13 +281,13 @@ def compare_on_same_folds(
             result["reasons"].extend(reasons)
 
     # --- mercato senza margine (stesse righe di test) ---
-    fair, why_not = market_fair_probability(X, market)
+    fair, why_not = market_fair_probability(X if market_X is None else market_X, market)
     if fair is not None:
         frame = frame.assign(p_market=fair.iloc[frame["index"].to_numpy()].to_numpy())
         valid = frame.dropna(subset=["p_market"])
         coverage = len(valid) / max(1, len(frame))
-        if coverage < MIN_MARKET_COVERAGE:
-            why_not = f"quote valide solo sul {coverage:.0%} delle righe di test (minimo {MIN_MARKET_COVERAGE:.0%})"
+        if coverage < min_market_coverage:
+            why_not = f"quote valide solo sul {coverage:.0%} delle righe di test (minimo {min_market_coverage:.0%})"
         else:
             mk = {
                 "rows": int(len(valid)),

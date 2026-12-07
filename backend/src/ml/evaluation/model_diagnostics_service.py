@@ -34,6 +34,8 @@ import pandas as pd
 from sklearn.metrics import confusion_matrix, precision_recall_fscore_support, roc_auc_score, roc_curve
 
 from src.ml.evaluation.probability_metrics import temporal_oof_probabilities
+from src.ml.markets.profile_datasets import build_profile_dataset
+from src.ml.serving.feature_profiles import feature_set_of_run
 from src.service_ia.training.market_service.filter_market_service import FilterMarketService
 from src.service_ia.training.model_paths import resolve_model_key
 from src.service_ia.training.model_registry import ModelRegistry
@@ -101,7 +103,13 @@ def evaluate_market_diagnostics(
     if not model_key:
         return MarketDiagnostics(market=market, status="no_model")
 
-    df = FilterMarketService().build_dataset(market=market, seasons=seasons)
+    # Stesso dataset con cui il run e' stato addestrato (profilo di feature del
+    # registry): ricostruire quello vecchio darebbe un OOF di un altro modello.
+    try:
+        feature_set = feature_set_of_run(model_meta)
+    except ValueError:
+        return MarketDiagnostics(market=market, status="no_model")
+    df = build_profile_dataset(FilterMarketService(), market, seasons, feature_set)
     if df.empty:
         return MarketDiagnostics(market=market, status="insufficient_data")
 

@@ -50,6 +50,7 @@ from src.ml.ensemble.expert_output import ExpertOutput
 from src.ml.ensemble.stacking import build_meta_features_from_expert_outputs
 from src.ml.experts.direct.direct_market_expert import DirectMarketExpert
 from src.ml.experts.market.market_odds_expert import MarketOddsExpert
+from src.ml.serving.feature_profiles import FEATURE_SET_LEGACY, build_model_input, source_market
 from src.service_ia.training.market_service.filter_market_service import FilterMarketService
 from src.service_ia.training.model_registry import ModelRegistry
 
@@ -274,15 +275,15 @@ def build_model_consensus_for_fixture(
         try:
             direct_expert = DirectMarketExpert._from_run(direct_run)
             positive_label = direct_expert.positive_label
-            frame = filter_service.build_prediction_frame(market=market, fixture_id=fixture_id)
+            # Il Direct Expert riceve le feature con cui e' stato addestrato
+            # (marcatore `feature_set` del run: righe da un altro mercato, xG
+            # vuoto) - vedi `src/ml/serving/feature_profiles.py`.
+            feature_set = getattr(direct_expert, "feature_set", FEATURE_SET_LEGACY)
+            frame = filter_service.build_prediction_frame(
+                market=source_market(market, feature_set), fixture_id=fixture_id
+            )
             if frame is not None and not frame.empty:
-                X = frame.drop(columns=_PREDICTION_FRAME_META_COLUMNS, errors="ignore")
-                selected_features = direct_expert.feature_names
-                if selected_features:
-                    for feature_name in selected_features:
-                        if feature_name not in X.columns:
-                            X[feature_name] = 0.0
-                    X = X[selected_features]
+                X, _absent = build_model_input(frame, direct_expert.feature_names, feature_set)
                 outputs = from_predict_proba_expert(direct_expert, X, feature_timestamps=[as_of.isoformat()])
                 expert_outputs.extend(outputs)
         except Exception:
