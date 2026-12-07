@@ -329,6 +329,23 @@ JOB_DEFINITIONS: dict[str, dict[str, Any]] = {
         "run_all_priority": 999,
         "run_all_included": False,
     },
+    "sportapi7_probe": {
+        "label": "Sonda SportAPI7",
+        "description": (
+            "Verifica una tantum per la migrazione delle formazioni probabili da FotMob a SportAPI7: ID dei "
+            "tornei, abbinamento delle partite alle nostre, campi delle formazioni (shortName, maglia, "
+            "indisponibili, confirmed) e quanto prima del via compaiono. Al massimo 25 chiamate RapidAPI, "
+            "nessuna scrittura a DB: il rapporto resta nella cronologia e nei log. Spento di default: "
+            "si usa con \"Esegui ora\". Richiede RAPIDAPI_KEY con il piano SportAPI7."
+        ),
+        "default_enabled": False,
+        "calls_api_sports": False,
+        "schedule_kind": "daily",
+        "job_history_type": "sportapi7_probe",
+        "cfg_fields": {"hour": "sportapi7_probe_hour", "minute": "sportapi7_probe_minute"},
+        "run_all_priority": 999,
+        "run_all_included": False,
+    },
 }
 
 # Limiti di validazione per ciascun `schedule_kind` (Impostazioni, editor

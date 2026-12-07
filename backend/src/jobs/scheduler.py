@@ -851,6 +851,42 @@ def run_fotmob_predicted_lineups(job_id: Optional[str] = None) -> dict:
         raise
 
 
+def run_sportapi7_probe(job_id: Optional[str] = None) -> dict:
+    """Sonda SportAPI7 per la migrazione delle formazioni: poche chiamate, nessuna scrittura a DB."""
+    import json
+
+    from src.repository.base.repository_db import SessionLocal
+    from src.service_ia.sportapi7.probe import run_probe
+
+    history = JobHistory()
+    cfg = load_app_config()
+    params = {"max_requests": cfg.sportapi7_probe_max_requests}
+    if job_id:
+        history.mark_running(job_id=job_id, params=params)
+    else:
+        started = history.create_job(
+            job_type="sportapi7_probe", status="running", params=params, started_at=JobHistory._now_iso()
+        )
+        job_id = started["job_id"]
+    start = time.perf_counter()
+    try:
+        with SessionLocal() as session:
+            report = run_probe(session, max_requests=cfg.sportapi7_probe_max_requests)
+        report["duration_seconds"] = time.perf_counter() - start
+        logging.info("sportapi7_probe report=%s", json.dumps(report, ensure_ascii=False, default=str))
+        if report.get("fatal"):
+            history.mark_failed(job_id=job_id, error={"message": report["fatal"], "params": params, "report": report})
+        else:
+            history.mark_success(job_id=job_id, summary=report)
+        return {"job_id": job_id, **report}
+    except Exception as exc:
+        history.mark_failed(
+            job_id=job_id,
+            error={"message": str(exc), "duration_seconds": time.perf_counter() - start, "params": params},
+        )
+        raise
+
+
 def run_manual_refresh_for_next_round() -> None:
     """Compatibilità legacy: alias del nuovo future sync."""
     cfg = load_app_config()
@@ -1769,6 +1805,13 @@ def build_scheduler(cfg: Optional[AppConfig] = None) -> BlockingScheduler:
         functools.partial(_run_if_due, "fotmob_predicted_lineups", run_fotmob_predicted_lineups, cfg=cfg),
         trigger=heartbeat,
         job_id="fotmob_predicted_lineups",
+        misfire_grace_time=_MISFIRE_GRACE_SECONDS,
+    )
+    _add_job(
+        scheduler,
+        functools.partial(_run_if_due, "sportapi7_probe", run_sportapi7_probe, cfg=cfg),
+        trigger=heartbeat,
+        job_id="sportapi7_probe",
         misfire_grace_time=_MISFIRE_GRACE_SECONDS,
     )
 

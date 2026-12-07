@@ -162,6 +162,9 @@ class AppConfig:
     fotmob_horizon_hours: int = 96
     fotmob_max_requests_per_run: int = 120
     fotmob_refresh_hours: int = 20
+    sportapi7_probe_hour: int = 7
+    sportapi7_probe_minute: int = 15
+    sportapi7_probe_max_requests: int = 25
 
 
 def load_app_config() -> AppConfig:
@@ -205,6 +208,9 @@ def load_app_config() -> AppConfig:
     fotmob_horizon_hours = _int_env("FOTMOB_HORIZON_HOURS", default=96)
     fotmob_max_requests_per_run = _int_env("FOTMOB_MAX_REQUESTS_PER_RUN", default=120)
     fotmob_refresh_hours = _int_env("FOTMOB_REFRESH_HOURS", default=20)
+    sportapi7_probe_hour = _int_env("SPORTAPI7_PROBE_HOUR", default=7)
+    sportapi7_probe_minute = _int_env("SPORTAPI7_PROBE_MINUTE", default=15)
+    sportapi7_probe_max_requests = _int_env("SPORTAPI7_PROBE_MAX_REQUESTS", default=25)
     database_url = os.environ.get("DATABASE_URL", DEFAULT_DATABASE_URL).strip()
     database_schema = os.environ.get("DATABASE_SCHEMA", DEFAULT_DATABASE_SCHEMA).strip() or DEFAULT_DATABASE_SCHEMA
 
@@ -243,5 +249,8 @@ def load_app_config() -> AppConfig:
         fotmob_horizon_hours=fotmob_horizon_hours,
         fotmob_max_requests_per_run=fotmob_max_requests_per_run,
         fotmob_refresh_hours=fotmob_refresh_hours,
+        sportapi7_probe_hour=sportapi7_probe_hour,
+        sportapi7_probe_minute=sportapi7_probe_minute,
+        sportapi7_probe_max_requests=sportapi7_probe_max_requests,
     )
 
