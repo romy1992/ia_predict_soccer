@@ -856,7 +856,9 @@ def run_fotmob_predicted_lineups(job_id: Optional[str] = None) -> dict:
 
 
 def run_sportapi7_predicted_lineups(job_id: Optional[str] = None) -> dict:
-    """Formazioni probabili SportAPI7. Non tocca i pesi del modello."""
+    """Formazioni probabili SportAPI7. Non tocca i pesi del modello. Rapporto anche nei log (Railway)."""
+    import json
+
     from src.repository.base.repository_db import SessionLocal
     from src.service_ia.sportapi7.sync import sync_predicted_lineups
 
@@ -885,6 +887,7 @@ def run_sportapi7_predicted_lineups(job_id: Optional[str] = None) -> dict:
                 refresh_hours=cfg.sportapi7_refresh_hours,
             )
         report["duration_seconds"] = time.perf_counter() - start
+        logging.info("sportapi7_predicted_lineups report=%s", json.dumps(report, ensure_ascii=False, default=str))
         history.mark_success(job_id=job_id, summary=report)
         return {"job_id": job_id, **report}
     except Exception as exc:
