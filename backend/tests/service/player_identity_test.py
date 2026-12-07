@@ -12,7 +12,6 @@ from sqlalchemy import create_engine
 from sqlalchemy.orm import sessionmaker
 from sqlalchemy.pool import StaticPool
 
-from src.api import players_routes
 from src.data.player.player_lineup_models import Base, PlayerLineup
 from src.service_ia.fotmob.models import FotmobLineupPlayer, FotmobLineupSnapshot
 from src.service_ia.players import identity as ids
@@ -139,15 +138,6 @@ class IdentityTest(_Base):
         self.assertEqual((report["eliminated"], report["unresolved"]), (0, 2))
         self.assertIsNone(ids.api_id_for_fotmob(self.s, 9105))
 
-    def test_service_key_check(self):
-        with mock.patch.dict(os.environ, {"PLAYERS_API_KEY": "s3cret"}):
-            self.assertTrue(players_routes.service_key_ok("s3cret"))
-            self.assertFalse(players_routes.service_key_ok("wrong"))
-            self.assertFalse(players_routes.service_key_ok(None))
-        with mock.patch.dict(os.environ, {"PLAYERS_API_KEY": ""}):
-            self.assertFalse(players_routes.service_key_ok(""))
-
-
 if __name__ == "__main__":
     unittest.main()
 
@@ -173,21 +163,15 @@ class SyncMapTest(_Base):
 
 
 class ServiceKeyMiddlewareTest(unittest.TestCase):
-    def test_players_routes_need_login_or_service_key(self):
+    def test_service_key_no_longer_opens_players_routes(self):
         from fastapi.testclient import TestClient
         from src.api.main import app
 
         client = TestClient(app)
         with mock.patch.dict(os.environ, {"PLAYERS_API_KEY": "k"}):
             self.assertEqual(client.get("/players/lookup", params={"name": "x"}).status_code, 401)
-            self.assertEqual(client.get("/players/lookup", params={"name": "x"}, headers={"X-Service-Key": "bad"}).status_code, 401)
-            # la chiave non apre le altre rotte
-            self.assertEqual(client.get("/scorers/day", params={"date": "2026-10-17"}, headers={"X-Service-Key": "k"}).status_code, 401)
-            with mock.patch.object(players_routes, "SessionLocal") as session_cls, \
-                    mock.patch.object(players_routes.identity, "resolve", return_value={"status": "not_found", "candidates": []}):
-                session_cls.return_value.__enter__.return_value = object()
-                ok = client.get("/players/lookup", params={"name": "x"}, headers={"X-Service-Key": "k"})
-            self.assertEqual((ok.status_code, ok.json()["status"]), (200, "not_found"))
+            self.assertEqual(client.get("/players/lookup", params={"name": "x"}, headers={"X-Service-Key": "k"}).status_code, 401)
+            self.assertEqual(client.post("/players/sync", headers={"X-Service-Key": "k"}).status_code, 401)
 
 
 class RichLineupTest(_Base):

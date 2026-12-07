@@ -1,12 +1,9 @@
 """Anagrafica giocatori: ricerca, formazioni con gli ID dei due provider e collegamenti manuali.
 
-Pensato anche per altri progetti: si chiamano con l'intestazione `X-Service-Key` (valore in `PLAYERS_API_KEY`),
-senza il login del pannello. Vedi `service_key_ok` e il middleware in `main.py`."""
+Solo con il login del pannello: l'accesso con `X-Service-Key` per altri progetti e' dismesso."""
 
 from __future__ import annotations
 
-import hmac
-import os
 from typing import Optional
 
 from fastapi import APIRouter, HTTPException, Query
@@ -16,11 +13,6 @@ from src.repository.base.repository_db import SessionLocal
 from src.service_ia.players import identity, lineups
 
 router = APIRouter(prefix="/players", tags=["players"])
-
-
-def service_key_ok(header_value: Optional[str]) -> bool:
-    expected = os.environ.get("PLAYERS_API_KEY", "")
-    return bool(expected) and bool(header_value) and hmac.compare_digest(header_value, expected)
 
 
 class PlayerLinkRequest(BaseModel):

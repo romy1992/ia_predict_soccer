@@ -14,8 +14,8 @@ contenitore principale: gli ID di modelli e storico restano i suoi. Migrazione A
    sovrascritto da uno automatico.
 
 ## API (sola lettura tranne `links` e `sync`)
-Accesso: intestazione `X-Service-Key: <PLAYERS_API_KEY>` (variabile d'ambiente del servizio api), valida solo per
-`/players/*`. Senza chiave serve il login del pannello.
+Accesso: solo con il login del pannello. L'accesso con `X-Service-Key` (`PLAYERS_API_KEY`) usato da FantAppero è
+dismesso dal 2026-12-07.
 
 - `GET /players/lookup?provider=fotmob&provider_id=123` oppure `?name=Lautaro Martinez&team_id=505&birth_date=1997-08-22`
   → `status` = `found` | `ambiguous` (candidati, nessuna scelta) | `not_found`; `method` e `confidence`.
