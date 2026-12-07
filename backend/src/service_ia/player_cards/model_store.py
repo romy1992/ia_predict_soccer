@@ -79,15 +79,16 @@ def starters_only(dataset: pd.DataFrame) -> pd.DataFrame:
     return dataset[dataset["is_starter"] == 1]
 
 
-def active_columns() -> list[str]:
-    """Colonne usate per ADDESTRARE. Default v1; `PLAYER_FEATURE_SET=v2` aggiunge le statistiche per giocatore."""
-    return list({"v2": FEATURE_COLUMNS_V2, "v3": FEATURE_COLUMNS_V3}.get(
-        os.getenv("PLAYER_FEATURE_SET", "v1").lower(), FEATURE_COLUMNS))
-
-
 def feature_set_name() -> str:
-    name = os.getenv("PLAYER_FEATURE_SET", "v1").lower()
+    """Set di feature per ADDESTRARE. `PLAYER_CARDS_FEATURE_SET` (solo cartellini) ha la precedenza su
+    `PLAYER_FEATURE_SET` (marcatori e cartellini): permette di accendere v3 sui marcatori lasciando v1 qui."""
+    name = (os.getenv("PLAYER_CARDS_FEATURE_SET") or os.getenv("PLAYER_FEATURE_SET") or "v1").strip().lower()
     return name if name in ("v2", "v3") else "v1"
+
+
+def active_columns() -> list[str]:
+    """Colonne usate per ADDESTRARE. Default v1; `v2` aggiunge le statistiche per giocatore, `v3` anche la forma."""
+    return list({"v2": FEATURE_COLUMNS_V2, "v3": FEATURE_COLUMNS_V3}.get(feature_set_name(), FEATURE_COLUMNS))
 
 
 def bundle_uses_extra(bundle: dict[str, Any]) -> bool:

@@ -19,7 +19,8 @@ from src.data.player.card_prediction_models import PlayerCardPrediction
 from src.data.player.cards_dataset import build_dataset as build_cards
 from src.data.player.cards_dataset import load_referees
 from src.data.player.scoring_dataset import build_dataset as build_scorers
-from src.data.player.scoring_dataset import load_raw
+from src.data.player.extra_features import load_team_stats
+from src.data.player.scoring_dataset import load_raw, load_stats
 from src.data.player.scorer_prediction_models import PlayerScorerPrediction
 from src.service_ia.scorer.prediction_service import HISTORY_SEASONS_BACK, SCORER_HISTORY_LEAGUES
 
@@ -78,7 +79,7 @@ def _save(session: Session, model, frame: pd.DataFrame, names: pd.DataFrame, *, 
 
 def _one_market(session: Session, model, bundle: dict, build, *, fixture_id: int, kickoff: str,
                 league: int, season: int, home_id: int, away_id: int, starters: list[dict],
-                history_leagues: list[int], seasons: list[int], extra_frame) -> str:
+                history_leagues: list[int], seasons: list[int], extra_frame, build_kwargs=None) -> str:
     previous = _latest(session, model, fixture_id)
     if previous and previous[2] == "official":
         return "gia_ufficiale"
@@ -95,7 +96,11 @@ def _one_market(session: Session, model, bundle: dict, build, *, fixture_id: int
     )
     all_matches = pd.concat([matches, upcoming_match], ignore_index=True)
     all_lineups = pd.concat([lineups, upcoming_lineup], ignore_index=True)
-    frame = build(all_matches, all_lineups, events, *extra_frame(all_matches), upcoming_fixture_ids=[fixture_id])
+    # Un bundle v2/v3 usa colonne da statistiche per giocatore e di squadra: vanno caricate come fa il job
+    # delle predizioni ufficiali, altrimenti mancano le colonne e la previsione fallisce (o usa NaN).
+    kwargs = build_kwargs(matches) if build_kwargs else {}
+    frame = build(all_matches, all_lineups, events, *extra_frame(all_matches), upcoming_fixture_ids=[fixture_id],
+                  **kwargs)
     frame = frame[frame["fixture_id"] == fixture_id].copy()
     if frame.empty:
         return "senza_feature"
@@ -111,6 +116,33 @@ def _one_market(session: Session, model, bundle: dict, build, *, fixture_id: int
     _save(session, model, frame, names, fixture_id=fixture_id, kickoff=kickoff, revision=revision,
           model_version=bundle.get("run_id") or bundle.get("version") or "production")
     return "predicted"
+
+
+def _scorer_build_kwargs(session: Session, bundle: dict):
+    from src.service_ia.scorer import model_store
+
+    def kwargs(history: pd.DataFrame) -> dict[str, Any]:
+        ids = history["fixture_id"].tolist()
+        out: dict[str, Any] = {}
+        if model_store.bundle_uses_stats(bundle):
+            out["stats"] = load_stats(session, ids)
+        if model_store.bundle_uses_extra(bundle):
+            out["team_stats"] = load_team_stats(session, ids)
+        return out
+
+    return kwargs
+
+
+def _cards_build_kwargs(session: Session, bundle: dict):
+    from src.service_ia.player_cards import model_store
+
+    def kwargs(history: pd.DataFrame) -> dict[str, Any]:
+        out: dict[str, Any] = {"with_extra": model_store.bundle_uses_extra(bundle)}
+        if model_store.bundle_uses_stats(bundle):
+            out["stats"] = load_stats(session, history["fixture_id"].tolist())
+        return out
+
+    return kwargs
 
 
 def apply_initial_predictions(session: Session, *, fixture_id: int, kickoff: str, league: int, season: int,
@@ -133,6 +165,7 @@ def apply_initial_predictions(session: Session, *, fixture_id: int, kickoff: str
                 fixture_id=fixture_id, kickoff=kickoff, league=league, season=season,
                 home_id=home_id, away_id=away_id, starters=starters, history_leagues=leagues,
                 seasons=seasons, extra_frame=lambda _matches: (),
+                build_kwargs=_scorer_build_kwargs(session, scorer_bundle),
             )
         except Exception:  # noqa: BLE001 - una partita non blocca le altre
             logger.exception("Formazione prevista: previsione marcatori non calcolata per %s", fixture_id)
@@ -147,6 +180,7 @@ def apply_initial_predictions(session: Session, *, fixture_id: int, kickoff: str
                 home_id=home_id, away_id=away_id, starters=starters, history_leagues=leagues,
                 seasons=seasons,
                 extra_frame=lambda matches: (load_referees(session, matches["fixture_id"].tolist()),),
+                build_kwargs=_cards_build_kwargs(session, cards_bundle),
             )
         except Exception:  # noqa: BLE001
             logger.exception("Formazione prevista: previsione ammoniti non calcolata per %s", fixture_id)
