@@ -22,6 +22,7 @@ from typing import Any
 import numpy as np
 from sklearn.metrics import (
     average_precision_score,
+    classification_report,
     confusion_matrix,
     precision_recall_curve,
     precision_recall_fscore_support,
@@ -144,3 +145,62 @@ def compute_compact_classification_summary(y_true, probabilities) -> dict[str, A
         hit = float(y[top].mean())
         out["lift"][f"top_{pct}pct"] = {"n": int(len(top)), "event_rate": hit, "lift": hit / rate if rate else None}
     return out
+
+
+def compute_multiclass_classification_summary(y_true, proba_matrix, labels) -> dict[str, Any]:
+    """Riepilogo di classificazione MULTICLASSE (es. casa/pareggio/trasferta) sulle probabilita' fuori campione
+    gia' prodotte dal walk-forward: previsione = argmax delle colonne di `proba_matrix` (stesso ordine di `labels`).
+
+    Restituisce (tutto serializzabile JSON): `status`, `sample_size`, `accuracy`, `majority_accuracy` (riferimento
+    da battere: sempre la classe piu' frequente), `confusion_matrix` (righe = reale, colonne = previsto, con le
+    etichette), `per_class` (precision/recall/f1/support per classe), `macro` e `weighted`. Con meno di due classi
+    osservate nel reale restituisce `status="single_class"` invece di un valore inventato."""
+    labels = [str(label) for label in labels]
+    y = np.asarray([str(v) for v in np.asarray(y_true).reshape(-1)])
+    proba = np.asarray(proba_matrix, dtype=float)
+    if proba.ndim != 2 or proba.shape[1] != len(labels) or proba.shape[0] != len(y):
+        raise ValueError("proba_matrix deve avere forma (n_righe, n_etichette) coerente con y_true e labels")
+    if len(y) == 0 or np.unique(y).size < 2:
+        return {"status": "single_class", "sample_size": int(len(y))}
+
+    y_pred = np.asarray(labels)[proba.argmax(axis=1)]
+    cm = confusion_matrix(y, y_pred, labels=labels)
+    rep = classification_report(y, y_pred, labels=labels, output_dict=True, zero_division=0)
+
+    def _block(d: dict[str, Any]) -> dict[str, Any]:
+        return {
+            "precision": float(d["precision"]),
+            "recall": float(d["recall"]),
+            "f1": float(d["f1-score"]),
+            "support": int(d["support"]),
+        }
+
+    counts = np.array([(y == label).sum() for label in labels])
+    return {
+        "status": "ok",
+        "sample_size": int(len(y)),
+        "labels": labels,
+        "accuracy": float((y == y_pred).mean()),
+        "majority_accuracy": float(counts.max() / len(y)),
+        "confusion_matrix": {"labels": labels, "matrix": cm.astype(int).tolist()},
+        "per_class": {label: _block(rep[label]) for label in labels},
+        "macro": _block(rep["macro avg"]),
+        "weighted": _block(rep["weighted avg"]),
+    }
+
+
+def safe_binary_classification(y_true, probabilities) -> dict[str, Any] | None:
+    """Come `compute_compact_classification_summary` ma senza mai sollevare: un report mancante non deve far
+    fallire l'addestramento (in caso di errore restituisce None)."""
+    try:
+        return compute_compact_classification_summary(y_true, probabilities)
+    except Exception:
+        return None
+
+
+def safe_multiclass_classification(y_true, proba_matrix, labels) -> dict[str, Any] | None:
+    """Come `compute_multiclass_classification_summary` ma senza mai sollevare (in caso di errore None)."""
+    try:
+        return compute_multiclass_classification_summary(y_true, proba_matrix, labels)
+    except Exception:
+        return None

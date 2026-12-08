@@ -35,7 +35,7 @@ dichiarata ORACLE-01.
 from __future__ import annotations
 
 import os
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Any, Optional, Sequence
 
 import joblib
@@ -47,6 +47,7 @@ from sklearn.linear_model import LogisticRegression
 from sklearn.metrics import f1_score, log_loss
 
 from src.ml.ensemble.expert_output import ExpertOutput, combine_expert_outputs
+from src.ml.evaluation.classification_report import safe_binary_classification
 from src.ml.evaluation.probability_metrics import (
     champion_probability_score,
     compute_probability_metrics,
@@ -194,6 +195,8 @@ class StackingBenchmarkReport:
     approach_metrics: dict[str, dict[str, Any]]
     best_approach: str
     meta_model: Any
+    # per approccio: confusione/accuracy/report per classe sulle probabilita' OOF walk-forward
+    classification_by_approach: dict[str, Any] = field(default_factory=dict)
 
 
 def benchmark_stacking_approaches(
@@ -232,6 +235,7 @@ def benchmark_stacking_approaches(
     approach_metrics: dict[str, dict[str, Any]] = {}
     scores: dict[str, float] = {}
     fitted_meta_models: dict[str, Any] = {}
+    classification_by_approach: dict[str, Any] = {}
     for name, estimator in estimators.items():
         oof = generate_stacking_oof(estimator=estimator, meta_features=meta_features, y_true=y, cv_splits=cv_splits)
         metrics = compute_probability_metrics(
@@ -247,6 +251,9 @@ def benchmark_stacking_approaches(
             "oof_rows": int(len(oof)),
         }
         scores[name] = selection_score
+        classification_by_approach[name] = safe_binary_classification(
+            oof["y_true"].to_numpy(), oof["probability"].to_numpy()
+        )
 
         # Meta-model "di produzione": rifittato sull'INTERO storico (stesso
         # principio del calibratore finale in btts_market.py/totals_market.py).
@@ -262,6 +269,7 @@ def benchmark_stacking_approaches(
         approach_metrics=approach_metrics,
         best_approach=best_approach,
         meta_model=fitted_meta_models[best_approach],
+        classification_by_approach=classification_by_approach,
     )
 
 
@@ -334,6 +342,7 @@ def run_stacking_benchmark(
                 "log_loss": report.approach_metrics[report.best_approach]["log_loss"],
                 "brier": report.approach_metrics[report.best_approach]["brier"],
                 "ece": report.approach_metrics[report.best_approach]["ece"],
+                "classification": report.classification_by_approach.get(report.best_approach),
             },
             extra={
                 "stacking_approach": report.best_approach,

@@ -39,6 +39,7 @@ import pandas as pd
 from sklearn.ensemble import RandomForestClassifier
 from sklearn.metrics import f1_score
 
+from src.ml.evaluation.classification_report import safe_binary_classification
 from src.ml.evaluation.multiclass_probability_metrics import reorder_probabilities_to_labels
 from src.ml.evaluation.probability_metrics import champion_probability_score, compute_probability_metrics
 from src.ml.experts.goal_distribution.goal_distribution_expert import (
@@ -365,6 +366,8 @@ class TotalsBenchmarkReport:
     final_probabilities: dict[str, np.ndarray] = field(default_factory=dict)
     evaluated_index: list[int] = field(default_factory=list)
     best_approach_by_threshold: dict[str, str] = field(default_factory=dict)
+    # una sezione per linea: confusione/accuracy/report sulle probabilita' finali OOF (soglia 0,5 e altre)
+    classification_by_threshold: dict[str, Any] = field(default_factory=dict)
 
 
 def _count_monotonicity_violations(
@@ -446,6 +449,13 @@ def benchmark_totals_approaches(
     winning_raw = {label: np.asarray(raw_by_approach[best_approach][label], dtype=float)[oof_index] for label in THRESHOLD_LABELS}
     final_probabilities = enforce_monotonic_over_probabilities(winning_raw, thresholds=thresholds)
 
+    classification_by_threshold = {
+        label: safe_binary_classification(
+            frame[f"y_{label}"].astype(int).to_numpy()[oof_index], final_probabilities[label]
+        )
+        for label in THRESHOLD_LABELS
+    }
+
     return TotalsBenchmarkReport(
         threshold_metrics=threshold_metrics,
         approach_aggregate_scores=approach_aggregate_scores,
@@ -454,6 +464,7 @@ def benchmark_totals_approaches(
         final_probabilities=final_probabilities,
         evaluated_index=oof_index,
         best_approach_by_threshold=best_approach_by_threshold,
+        classification_by_threshold=classification_by_threshold,
     )
 
 
@@ -504,6 +515,7 @@ def _aggregate_metrics_for_winning_approach(report: TotalsBenchmarkReport, rows:
     per_threshold = [report.threshold_metrics[label][report.best_approach] for label in THRESHOLD_LABELS]
     aucs = [m["auc"] for m in per_threshold if m.get("auc") is not None]
     return {
+        "classification": report.classification_by_threshold or None,
         "approach_aggregate_score": report.approach_aggregate_scores[report.best_approach],
         "selection_score": report.approach_aggregate_scores[report.best_approach],
         "log_loss": float(np.mean([m["log_loss"] for m in per_threshold])),
@@ -603,6 +615,7 @@ def run_totals_benchmark(
             "approach_aggregate_scores": report.approach_aggregate_scores,
             "best_approach_by_threshold": report.best_approach_by_threshold,
             "monotonicity_violations_before_projection": report.monotonicity_violations_before_projection,
+            "classification": report.classification_by_threshold,
             "run": run_metadata,
         },
     )

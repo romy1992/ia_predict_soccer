@@ -208,6 +208,8 @@ def run_oracle_ensemble_calibration(
                 "post_log_loss": (report.post_metrics or {}).get("log_loss"),
                 "pre_brier": (report.pre_metrics or {}).get("brier"),
                 "post_brier": (report.post_metrics or {}).get("brier"),
+                # OOF walk-forward del meta-model vincitore (stesse previsioni gia' prodotte dal benchmark)
+                "classification": report.stacking_report.classification_by_approach.get(best_approach),
             },
             extra={
                 "stacking_approach": best_approach,

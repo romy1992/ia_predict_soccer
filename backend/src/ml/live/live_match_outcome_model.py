@@ -38,6 +38,7 @@ from sklearn.metrics import f1_score
 from sklearn.pipeline import Pipeline
 from sklearn.preprocessing import StandardScaler
 
+from src.ml.evaluation.classification_report import safe_multiclass_classification
 from src.ml.evaluation.multiclass_probability_metrics import (
     compute_multiclass_probability_metrics,
     multiclass_champion_score,
@@ -301,6 +302,8 @@ def train_live_match_outcome_model(
             "probability_metrics": metrics,
             "f1_weighted": f1_weighted,
             "selection_score": score,
+            # matrice di confusione, accuracy e report per classe sulle previsioni OOF gia' prodotte
+            "classification": safe_multiclass_classification(oof["y_true"].tolist(), prob_matrix, OUTCOME_LABELS),
         }
         oof_by_model[model_name] = oof
 
@@ -336,6 +339,7 @@ def train_live_match_outcome_model(
             metrics={
                 "selection_score": champion_payload["selection_score"],
                 "f1_weighted": champion_payload["f1_weighted"],
+                "classification": champion_payload.get("classification"),
                 "log_loss": champion_payload["probability_metrics"].get("log_loss"),
                 "brier": champion_payload["probability_metrics"].get("brier"),
                 "sample_size": champion_payload["probability_metrics"].get("sample_size"),

@@ -29,6 +29,7 @@ from sklearn.isotonic import IsotonicRegression
 from sklearn.linear_model import LogisticRegression
 from sklearn.metrics import f1_score
 
+from src.ml.evaluation.classification_report import safe_binary_classification
 from src.ml.evaluation.probability_metrics import champion_probability_score, compute_probability_metrics
 from src.ml.experts.direct.direct_market_expert import DirectMarketExpert
 from src.ml.markets.goal_no_goal_wide import build_wide_rows
@@ -85,6 +86,8 @@ class RawProbabilityCalibrationResult:
     pre_metrics: dict[str, Any]
     post_metrics: dict[str, Any]
     calibrator: Any
+    # confusione/accuracy/report per classe sulle probabilita' calibrate OOF (None se non calcolabile)
+    classification: Optional[dict[str, Any]] = None
 
 
 def calibrate_raw_probability_oof(
@@ -158,6 +161,9 @@ def calibrate_raw_probability_oof(
         pre_metrics=pre_metrics,
         post_metrics=post_metrics,
         calibrator=final_calibrator,
+        classification=safe_binary_classification(
+            oof_frame["y_true"].to_numpy(), oof_frame["probability"].to_numpy()
+        ),
     )
 
 
@@ -414,6 +420,7 @@ def run_btts_benchmark(
                     "post_log_loss": report.calibration.post_metrics.get("log_loss"),
                     "pre_brier": report.calibration.pre_metrics.get("brier"),
                     "post_brier": report.calibration.post_metrics.get("brier"),
+                    "classification": report.calibration.classification,
                 },
                 extra={
                     "classification_type": "binary",

@@ -35,6 +35,7 @@ from sklearn.preprocessing import StandardScaler
 
 from src.ml.baselines.bookmaker_baseline import compute_market_baseline
 from src.ml.calibration.multiclass_calibration_service import MulticlassCalibrationService
+from src.ml.evaluation.classification_report import safe_multiclass_classification
 from src.ml.evaluation.multiclass_probability_metrics import (
     compute_multiclass_probability_metrics,
     multiclass_champion_score,
@@ -356,6 +357,8 @@ def train_market_1x2(
             "probability_metrics": metrics,
             "f1_weighted": f1_weighted,
             "selection_score": score,
+            # matrice di confusione, accuracy e report per classe sulle previsioni OOF gia' prodotte
+            "classification": safe_multiclass_classification(oof["y_true"].tolist(), prob_matrix, OUTCOME_LABELS),
             "best_params": {
                 k: (v if isinstance(v, (str, int, float, bool)) or v is None else str(v))
                 for k, v in search.best_params_.items()
@@ -406,6 +409,7 @@ def train_market_1x2(
             metrics={
                 "selection_score": champion_payload["selection_score"],
                 "f1_weighted": champion_payload["f1_weighted"],
+                "classification": champion_payload.get("classification"),
                 "pre_log_loss": (calibration_payload.get("pre_metrics") or {}).get("log_loss"),
                 "post_log_loss": (calibration_payload.get("post_metrics") or {}).get("log_loss"),
                 "pre_brier": (calibration_payload.get("pre_metrics") or {}).get("brier"),
