@@ -169,6 +169,17 @@ class TestSameFoldGate(unittest.TestCase):
         self.assertAlmostEqual(out["delta_vs_production"]["log_loss"], 0.0, places=9)
         self.assertEqual(out["candidate"]["pooled"]["sample_size"], out["production"]["pooled"]["sample_size"])
 
+    def test_equivalent_refresh_within_tolerance_passes_but_real_worsening_is_blocked(self):
+        # stessa ricetta, regolarizzazione appena diversa: peggioramento di rumore (< 0,0005) -> passa
+        out = self._run(candidate_estimator=LogisticRegression(C=0.95, max_iter=500))
+        self.assertGreater(out["delta_vs_production"]["log_loss"], 0)
+        self.assertLess(out["delta_vs_production"]["log_loss"], SameFoldGatePolicy().max_log_loss_worsening)
+        self.assertIs(out["passed"], True)
+        # peggioramento oltre la tolleranza -> resta bloccato
+        out = self._run(candidate_estimator=LogisticRegression(C=0.8, max_iter=500))
+        self.assertGreater(out["delta_vs_production"]["log_loss"], SameFoldGatePolicy().max_log_loss_worsening)
+        self.assertIs(out["passed"], False)
+
     def test_better_candidate_than_noisy_production_passes(self):
         out = self._run(production_columns=["noise"])
         self.assertIs(out["passed"], True)

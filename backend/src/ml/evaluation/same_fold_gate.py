@@ -49,6 +49,13 @@ MARKET_NOT_COMPARABLE_REASON: dict[str, str] = {
 
 MIN_MARKET_COVERAGE = 0.5  # quota minima di righe di test con probabilita' di mercato valida
 
+# Rinnovo con dati piu' freschi: un candidato con la stessa ricetta del modello in uso differisce di pochi
+# decimillesimi per puro rumore (h2h: log loss +0,000013, Brier +0,0000003). Con tolleranza 0 un modello
+# equivalente non sostituirebbe mai quello in uso, che invecchierebbe. Si tollera un peggioramento trascurabile
+# (come REFRESH_TOLERANCE di marcatori e gialli); un peggioramento vero resta bloccato.
+REFRESH_LOG_LOSS_TOLERANCE = 0.0005
+REFRESH_BRIER_TOLERANCE = 0.0002
+
 
 @dataclass(frozen=True)
 class SameFoldGatePolicy:
@@ -61,8 +68,8 @@ class SameFoldGatePolicy:
     margine, quando il mercato e' confrontabile (default False: oggi nessun
     modello batte il mercato su 1X2, il blocco fermerebbe ogni promozione)."""
 
-    max_log_loss_worsening: float = 0.0
-    max_brier_worsening: float = 0.0
+    max_log_loss_worsening: float = REFRESH_LOG_LOSS_TOLERANCE
+    max_brier_worsening: float = REFRESH_BRIER_TOLERANCE
     max_ece_worsening: float = 0.01
     # L'ECE di un predittore quasi costante e' bassa per costruzione e rumorosa
     # su fold piccoli: un peggioramento di ECE non blocca se il log loss
