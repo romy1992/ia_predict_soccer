@@ -6,6 +6,7 @@ from typing import Optional
 import numpy as np
 import pandas as pd
 
+from src.ml.serving.feature_profiles import GOAL_DIST_SOURCE_MARKET
 from src.repository.match_repository import MatchRepository
 from src.service_ia.utility.utils import convert_orm_match_to_dict
 
@@ -605,6 +606,11 @@ class FilterMarketService:
         for market in markets:
             if market in self.LINE_MARKETS:
                 row = self._build_line_market_row(match_dict, market)
+            elif market == GOAL_DIST_SOURCE_MARKET:
+                # profilo `goal_dist_v1`: riga di quote (U/O 2,5 + 1X2) con i gol attesi impliciti
+                from src.ml.markets.goal_model.dataset import goal_dist_prediction_row
+
+                row = goal_dist_prediction_row(match_dict, self)
             elif market in self.SUPPORTED_MARKETS:
                 row = self._build_row(match=match_dict, market=market, with_target=False)
             else:
@@ -631,7 +637,7 @@ class FilterMarketService:
         return self.build_prediction_frames_from_match(match_dict, markets)
 
     def build_prediction_frame(self, market: str, fixture_id: int) -> Optional[pd.DataFrame]:
-        if market not in self.SUPPORTED_MARKETS and market not in self.LINE_MARKETS:
+        if market not in self.SUPPORTED_MARKETS and market not in self.LINE_MARKETS and market != GOAL_DIST_SOURCE_MARKET:
             raise ValueError(f"Mercato non supportato: {market}")
         return self.build_prediction_frames(fixture_id=fixture_id, markets=[market]).get(market)
 

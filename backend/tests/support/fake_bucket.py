@@ -92,3 +92,43 @@ class _FakePaginator:
                 for key in matching
             ]
         }
+
+
+class DiskS3Client(FakeS3Client):
+    """`FakeS3Client` che persiste gli oggetti su disco (una cartella = un bucket finto).
+
+    Serve agli script di addestramento locale (`scripts/analysis/notte_gol_*.py`): i modelli e i run del
+    registry restano tra un processo e l'altro, con la stessa struttura di chiavi `best_models/...` del
+    bucket vero. Gli oggetti sono file; `<chiave>.mod` tiene la data di modifica; `_seq` il contatore."""
+
+    def __init__(self, root):
+        import pathlib
+
+        super().__init__()
+        self.root = pathlib.Path(root)
+        self.root.mkdir(parents=True, exist_ok=True)
+        seq_file = self.root / "_seq"
+        self._seq = int(seq_file.read_text()) if seq_file.exists() else 0
+        for path in self.root.rglob("*"):
+            if path.is_file() and path.name != "_seq" and not path.name.endswith(".mod"):
+                key = str(path.relative_to(self.root))
+                self._objects[key] = path.read_bytes()
+                mod = path.with_name(path.name + ".mod")
+                self._modified[key] = (
+                    dt.datetime.fromisoformat(mod.read_text()) if mod.exists()
+                    else dt.datetime(2026, 1, 1, tzinfo=dt.timezone.utc)
+                )
+
+    def put_object(self, Bucket, Key, Body, ContentType=None):
+        super().put_object(Bucket, Key, Body, ContentType)
+        path = self.root / Key
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_bytes(bytes(Body))
+        path.with_name(path.name + ".mod").write_text(self._modified[Key].isoformat())
+        (self.root / "_seq").write_text(str(self._seq))
+
+    def delete_object(self, Bucket, Key):
+        super().delete_object(Bucket, Key)
+        for path in (self.root / Key, self.root / (Key + ".mod")):
+            if path.exists():
+                path.unlink()

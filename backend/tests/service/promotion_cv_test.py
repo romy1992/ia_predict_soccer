@@ -290,7 +290,7 @@ class TestTrainMarketWritesSameFoldGate(unittest.TestCase):
                 mock.patch.object(tmm, "SaveLoad", FakeSaver), \
                 mock.patch.object(tmm.bucket_store, "put_joblib"):
             fms.return_value.build_dataset.return_value = df
-            result = tmm.train_market("under_over_2_5", search_strategy="random", random_search_iter=1)
+            result = tmm.train_market("under_over_2_5", search_strategy="random", random_search_iter=1, feature_set="legacy")
 
         gate = saved["metrics"]["same_fold_gate"]
         self.assertEqual(result.status, "trained")

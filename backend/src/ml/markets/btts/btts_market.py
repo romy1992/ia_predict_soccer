@@ -33,7 +33,7 @@ from src.ml.evaluation.classification_report import safe_binary_classification
 from src.ml.evaluation.probability_metrics import champion_probability_score, compute_probability_metrics
 from src.ml.experts.direct.direct_market_expert import DirectMarketExpert
 from src.ml.markets.goal_no_goal_wide import build_wide_rows
-from src.ml.serving.feature_profiles import FEATURE_SET_GG_WIDE, FEATURE_SET_LEGACY
+from src.ml.serving.feature_profiles import FEATURE_SET_GG_WIDE, FEATURE_SET_GOAL_DIST, FEATURE_SET_LEGACY
 from src.ml.experts.goal_distribution.goal_distribution_expert import (
     LEAGUE_AVG_GOALS_DEFAULT,
     GoalDistributionExpert,
@@ -249,7 +249,14 @@ def build_goal_no_goal_frame_from_records(
     `gg_wide_v1` costruisce le righe come il suo training (feature delle quote
     Under/Over 2,5, target dai gol); `legacy` = le sei quote Goal/No Goal."""
     service = FilterMarketService()
-    if feature_set == FEATURE_SET_GG_WIDE:
+    if feature_set == FEATURE_SET_GOAL_DIST:
+        from src.ml.markets.goal_model.dataset import build_goal_dist_dataset
+
+        goal_frame = build_goal_dist_dataset(matches, service=service)
+        if goal_frame.empty:
+            return pd.DataFrame()
+        rows = goal_frame.assign(y=goal_frame["y_btts"]).to_dict("records")
+    elif feature_set == FEATURE_SET_GG_WIDE:
         wide = build_wide_rows(matches, service=service, keep_missing=False)
         if wide.empty:
             return pd.DataFrame()

@@ -24,6 +24,7 @@ from src.ml.markets.goal_no_goal_wide import build_wide_rows
 from src.ml.serving.feature_profiles import (
     FEATURE_SET_DC_FROM_1X2,
     FEATURE_SET_GG_WIDE,
+    FEATURE_SET_GOAL_DIST,
     FEATURE_SET_LEGACY,
     FEATURE_SET_XG_NAN,
     LABEL_1X2_COLUMN,
@@ -82,6 +83,11 @@ def build_profile_dataset(
             return frame
         frame["market"] = market
         return frame.fillna(0)
+
+    if feature_set == FEATURE_SET_GOAL_DIST:
+        from src.ml.markets.goal_model.dataset import build_goal_dist_dataset
+
+        return build_goal_dist_dataset(service._search_matches(seasons=seasons, status="FT"), service=service)
 
     if feature_set == FEATURE_SET_DC_FROM_1X2:
         return build_1x2_rows(service._search_matches(seasons=seasons, status="FT"), service=service)

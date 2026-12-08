@@ -17,6 +17,11 @@ Profili:
                       Under/Over 2,5 + statistiche, target Goal dai gol veri;
 - `dc_from_1x2_v1`    doppia chance 1X = P(1)+P(X) da un modello 1X2 a tre classi
                       addestrato sulle righe h2h (quote 1X2 + statistiche).
+- `goal_dist_v1`      Goal/No Goal e Under/Over 1,5/2,5/3,5 dai gol attesi (agente
+                      notte-gol, 2026-12-08): due Poisson (casa, trasferta) con
+                      correzione Dixon-Coles, una matrice dei punteggi, ogni mercato
+                      e' una somma di celle. Feature: solo quote (U/O 2,5 e 1X2), vedi
+                      `src/ml/markets/goal_model`.
 
 Modulo puro (nessun accesso a DB/bucket): riceve righe e frame.
 """
@@ -32,17 +37,29 @@ FEATURE_SET_LEGACY = "legacy"
 FEATURE_SET_XG_NAN = "xg_nan_v1"
 FEATURE_SET_GG_WIDE = "gg_wide_v1"
 FEATURE_SET_DC_FROM_1X2 = "dc_from_1x2_v1"
+FEATURE_SET_GOAL_DIST = "goal_dist_v1"
 
 KNOWN_FEATURE_SETS = (
     FEATURE_SET_LEGACY,
     FEATURE_SET_XG_NAN,
     FEATURE_SET_GG_WIDE,
     FEATURE_SET_DC_FROM_1X2,
+    FEATURE_SET_GOAL_DIST,
 )
+
+# Mercati servibili dal modello sui gol (`goal_dist_v1`).
+GOAL_DIST_MARKETS = ("goal_no_goal", "under_over_1_5", "under_over_2_5", "under_over_3_5")
+# "Mercato" fittizio da cui si costruisce la riga di feature del profilo (U/O 2,5 + 1X2).
+GOAL_DIST_SOURCE_MARKET = "goal_model"
 
 # Profilo con cui un training NUOVO addestra il mercato (gli altri restano legacy).
 DEFAULT_FEATURE_SET_BY_MARKET: dict[str, str] = {
-    "goal_no_goal": FEATURE_SET_GG_WIDE,
+    # Goal/No Goal e linee U/O dal modello sui gol (2026-12-08, notte-gol): le tre linee insieme, cosi'
+    # P(>1,5) >= P(>2,5) >= P(>3,5) vale per costruzione (stessa matrice dei punteggi).
+    "goal_no_goal": FEATURE_SET_GOAL_DIST,
+    "under_over_1_5": FEATURE_SET_GOAL_DIST,
+    "under_over_2_5": FEATURE_SET_GOAL_DIST,
+    "under_over_3_5": FEATURE_SET_GOAL_DIST,
     "dc": FEATURE_SET_DC_FROM_1X2,
 }
 
@@ -51,12 +68,14 @@ DEFAULT_FEATURE_SET_BY_MARKET: dict[str, str] = {
 # identica: +0.0015 log loss, 1/5 fold): resta disponibile ma il nightly non lo usa.
 OPT_IN_FEATURE_SET_BY_MARKET: dict[str, str] = {
     "under_over_3_5": FEATURE_SET_XG_NAN,
+    "goal_no_goal": FEATURE_SET_GG_WIDE,  # profilo del modello in produzione prima di goal_dist_v1
 }
 
 # Mercato le cui quote costruiscono la riga di feature, per profilo.
 _SOURCE_MARKET: dict[tuple[str, str], str] = {
     ("goal_no_goal", FEATURE_SET_GG_WIDE): "under_over_2_5",
     ("dc", FEATURE_SET_DC_FROM_1X2): "h2h",
+    **{(m, FEATURE_SET_GOAL_DIST): GOAL_DIST_SOURCE_MARKET for m in GOAL_DIST_MARKETS},
 }
 
 # Colonna col target a tre classi (0 casa, 1 pareggio, 2 trasferta) del profilo dc.
@@ -76,6 +95,8 @@ def resolve_feature_set(market: str, requested: Optional[str] = None) -> str:
     if value not in KNOWN_FEATURE_SETS:
         raise ValueError(f"feature_set non valido: {requested!r}. Ammessi: {', '.join(KNOWN_FEATURE_SETS)}")
     allowed = {DEFAULT_FEATURE_SET_BY_MARKET.get(market), OPT_IN_FEATURE_SET_BY_MARKET.get(market)}
+    if market in GOAL_DIST_MARKETS:
+        allowed.add(FEATURE_SET_GOAL_DIST)
     if value != FEATURE_SET_LEGACY and value not in allowed:
         raise ValueError(f"feature_set {value!r} non applicabile al mercato {market!r}")
     return value

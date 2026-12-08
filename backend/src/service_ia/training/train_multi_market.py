@@ -33,6 +33,7 @@ from src.ml.markets.profile_datasets import build_profile_dataset
 from src.ml.serving.feature_profiles import (
     FEATURE_SET_DC_FROM_1X2,
     FEATURE_SET_GG_WIDE,
+    FEATURE_SET_GOAL_DIST,
     FEATURE_SET_LEGACY,
     LABEL_1X2_COLUMN,
     feature_set_extra,
@@ -689,6 +690,11 @@ def train_market(
     resolved_feature_set = resolve_feature_set(
         market, feature_set if feature_set is not None else (FEATURE_SET_LEGACY if feature_columns else None)
     )
+    if resolved_feature_set == FEATURE_SET_GOAL_DIST:
+        # Modello sui gol attesi (Poisson/Dixon-Coles): niente ricerca di iperparametri ne' calibrazione.
+        from src.ml.markets.goal_model.training import train_goal_dist_market
+
+        return train_goal_dist_market(market, seasons=seasons, save_model=save_model)
     derived_outcome = "1x" if resolved_feature_set == FEATURE_SET_DC_FROM_1X2 else None
     clip = DEFAULT_PROBABILITY_CLIP if prob_clip is None else float(prob_clip)
     df = build_profile_dataset(service, market, seasons, resolved_feature_set)

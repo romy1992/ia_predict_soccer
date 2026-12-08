@@ -7,6 +7,7 @@ from src.ml.markets.profile_datasets import build_1x2_rows, build_profile_datase
 from src.ml.serving.feature_profiles import (
     FEATURE_SET_DC_FROM_1X2,
     FEATURE_SET_GG_WIDE,
+    FEATURE_SET_GOAL_DIST,
     FEATURE_SET_LEGACY,
     FEATURE_SET_XG_NAN,
     LABEL_1X2_COLUMN,
@@ -54,16 +55,19 @@ class TestFeatureSetOfRun(unittest.TestCase):
 
 class TestResolveFeatureSet(unittest.TestCase):
     def test_default_per_mercato(self):
-        self.assertEqual(default_feature_set("goal_no_goal"), FEATURE_SET_GG_WIDE)
-        self.assertEqual(default_feature_set("under_over_3_5"), "legacy")
+        for market in ("goal_no_goal", "under_over_1_5", "under_over_2_5", "under_over_3_5"):
+            self.assertEqual(default_feature_set(market), FEATURE_SET_GOAL_DIST)
+        # i profili precedenti restano richiedibili (confronto, rollback di un training)
+        self.assertEqual(resolve_feature_set("goal_no_goal", FEATURE_SET_GG_WIDE), FEATURE_SET_GG_WIDE)
         self.assertEqual(resolve_feature_set("under_over_3_5", FEATURE_SET_XG_NAN), FEATURE_SET_XG_NAN)
         self.assertEqual(default_feature_set("dc"), FEATURE_SET_DC_FROM_1X2)
-        for market in ("h2h", "under_over_2_5", "under_over_1_5", "corners", "cards"):
+        for market in ("h2h", "corners", "cards"):
             self.assertEqual(default_feature_set(market), FEATURE_SET_LEGACY)
 
     def test_legacy_sempre_richiedibile_e_profilo_sbagliato_rifiutato(self):
         self.assertEqual(resolve_feature_set("goal_no_goal", "legacy"), FEATURE_SET_LEGACY)
-        self.assertEqual(resolve_feature_set("under_over_2_5"), FEATURE_SET_LEGACY)
+        self.assertEqual(resolve_feature_set("under_over_2_5"), FEATURE_SET_GOAL_DIST)
+        self.assertEqual(resolve_feature_set("under_over_2_5", "legacy"), FEATURE_SET_LEGACY)
         with self.assertRaises(ValueError):
             resolve_feature_set("h2h", FEATURE_SET_XG_NAN)
         with self.assertRaises(ValueError):
