@@ -298,6 +298,13 @@ class TestTrainMarketWritesSameFoldGate(unittest.TestCase):
         self.assertEqual(gate["production_run_id"], "p1")
         self.assertIsNotNone(gate["passed"])
         self.assertIsNotNone(gate["market"])  # quote presenti -> confronto col mercato
+        cls = saved["metrics"]["classification"]
+        self.assertEqual(cls["status"], "ok")
+        standard = cls["thresholds"]["standard"]
+        self.assertEqual(standard["threshold"], 0.5)
+        self.assertEqual(sum(standard["confusion_matrix"].values()), gate["rows_evaluated"])
+        self.assertIn("accuracy", standard)
+        self.assertIn("f1", standard["class1"])
 
 
 if __name__ == "__main__":

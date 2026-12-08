@@ -884,6 +884,8 @@ def train_market(
                 "model_family": champion_name,
                 "promotion_cv": promotion_cv_mode,
                 "same_fold_gate": same_fold_gate,
+                # stesso formato di marcatori e gialli: confusion matrix, accuracy e report per classe
+                "classification": ((same_fold_gate or {}).get("candidate") or {}).get("classification"),
                 "rows": len(df),
                 "selected_features_count": len(champion_selected_features),
             },

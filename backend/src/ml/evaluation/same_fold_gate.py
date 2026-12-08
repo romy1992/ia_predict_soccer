@@ -20,6 +20,7 @@ import pandas as pd
 from joblib import parallel_backend
 from sklearn.base import clone
 
+from src.ml.evaluation.classification_report import compute_compact_classification_summary
 from src.ml.evaluation.probability_metrics import compute_probability_metrics
 
 # Colonna (di X, prodotta da FilterMarketService._extract_per_outcome_odds_features)
@@ -171,6 +172,13 @@ def _pooled(frame: pd.DataFrame, prob_col: str, n_bins: int) -> dict[str, Any]:
     return {k: m[k] for k in ("log_loss", "brier", "ece", "auc", "sample_size")}
 
 
+def _classification(frame: pd.DataFrame, prob_col: str = "p_candidate") -> dict[str, Any]:
+    try:
+        return compute_compact_classification_summary(frame["y_true"], frame[prob_col])
+    except Exception as exc:  # noqa: BLE001 - un report mancante non deve fermare il confronto
+        return {"status": "error", "message": type(exc).__name__}
+
+
 def _per_fold(frame: pd.DataFrame, prob_col: str, n_bins: int) -> list[dict[str, Any]]:
     rows = []
     for fold, chunk in frame.groupby("fold"):
@@ -237,6 +245,9 @@ def compare_on_same_folds(
     result["candidate"] = {
         "pooled": _pooled(cand, "p_candidate", policy.n_bins),
         "per_fold": _per_fold(cand, "p_candidate", policy.n_bins),
+        # Matrice di confusione, accuracy e report per classe sulle stesse previsioni fuori campione (nessun
+        # addestramento in piu'): soglia 0,5 e soglie alternative, come marcatori e gialli.
+        "classification": _classification(cand),
     }
 
     frame = cand
@@ -264,9 +275,11 @@ def compare_on_same_folds(
             result["candidate"] = {
                 "pooled": _pooled(frame, "p_candidate", policy.n_bins),
                 "per_fold": _per_fold(frame, "p_candidate", policy.n_bins),
+                "classification": _classification(frame, "p_candidate"),
             }
             result["production"] = {
                 "pooled": _pooled(frame, "p_production", policy.n_bins),
+                "classification": _classification(frame, "p_production"),
                 "per_fold": _per_fold(frame, "p_production", policy.n_bins),
             }
             c, p = result["candidate"]["pooled"], result["production"]["pooled"]
