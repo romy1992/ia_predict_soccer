@@ -40,6 +40,14 @@ MARKET_FAIR_PROB_DERIVED: dict[str, Any] = {
     "dc_from_1x2": lambda ph, pd_, pa: ph + pd_,  # 1X
     "dnb": lambda ph, pd_, pa: ph / (ph + pa),    # casa, pareggio rimborsato
 }
+# Esiti derivati dalla 1X2 aggiunti il 2026-12-08 (doppia chance X2 e 12, DNB trasferta).
+MARKET_FAIR_PROB_DERIVED.update(
+    {
+        "dc_x2": lambda ph, pd_, pa: pd_ + pa,
+        "dc_12": lambda ph, pd_, pa: ph + pa,
+        "dnb_away": lambda ph, pd_, pa: pa / (ph + pa),
+    }
+)
 
 # Mercati dove il confronto NON e' possibile, col motivo (scritto nel rapporto).
 MARKET_NOT_COMPARABLE_REASON: dict[str, str] = {

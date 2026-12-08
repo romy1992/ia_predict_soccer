@@ -5,7 +5,9 @@ Nessun modello nuovo per dc e DNB: si addestra UN modello 1X2 a tre classi
 
 - dc `1X` (target binario del mercato `dc`: casa >= trasferta) = P(1) + P(X);
 - DNB (rimborso sul pareggio) = P(1) / (P(1) + P(2)), definito sulle sole
-  partite senza pareggio.
+  partite senza pareggio;
+- doppia chance `X2` = P(X) + P(2) e `12` = P(1) + P(2) = 1 - P(X);
+- DNB trasferta = P(2) / (P(1) + P(2)).
 
 Per costruzione 1X >= P(1) (coerenza con h2h) e le tre probabilita' sommano a 1.
 """
@@ -49,6 +51,73 @@ def dnb_home_from_1x2(p_home: Any, p_draw: Any, p_away: Any) -> np.ndarray:
     return np.where(denom > _EPS, ph / safe, 0.5)
 
 
+def dc_x2_from_1x2(p_home: Any, p_draw: Any, p_away: Any) -> np.ndarray:
+    """P(X2) = P(pareggio) + P(trasferta), limitata a [0, 1]."""
+    _, pd_, pa = _as_probs(p_home, p_draw, p_away)
+    return np.clip(pd_ + pa, 0.0, 1.0)
+
+
+def dc_12_from_1x2(p_home: Any, p_draw: Any, p_away: Any) -> np.ndarray:
+    """P(12) = P(casa) + P(trasferta) (nessun pareggio), limitata a [0, 1]."""
+    ph, _, pa = _as_probs(p_home, p_draw, p_away)
+    return np.clip(ph + pa, 0.0, 1.0)
+
+
+def dnb_away_from_1x2(p_home: Any, p_draw: Any, p_away: Any) -> np.ndarray:
+    """P(trasferta | nessun pareggio) = 1 - DNB casa. Dove P(1)+P(2) = 0 restituisce 0.5."""
+    return 1.0 - dnb_home_from_1x2(p_home, p_draw, p_away)
+
+
+def home_from_1x2(p_home: Any, p_draw: Any = None, p_away: Any = None) -> np.ndarray:
+    """P(1): e' il target binario del mercato `h2h` (casa vince)."""
+    return np.clip(np.asarray(p_home, dtype=float), 0.0, 1.0)
+
+
+# Esito derivato -> (funzione, target binario dalla etichetta a tre classi).
+# Il target di DNB e' definito solo sulle partite senza pareggio.
+DERIVED_OUTCOMES: dict[str, Any] = {
+    "home": home_from_1x2,
+    "1x": dc_1x_from_1x2,
+    "x2": dc_x2_from_1x2,
+    "12": dc_12_from_1x2,
+    "dnb": dnb_home_from_1x2,
+    "dnb_away": dnb_away_from_1x2,
+}
+
+
+def derived_markets_from_probabilities(p_home: float, p_draw: float, p_away: float) -> dict[str, float]:
+    """Mercati derivati di UNA partita dalle tre probabilita' del 1X2 (serving / dashboard):
+    `dc_1x`, `dc_x2`, `dc_12`, `dnb_home`, `dnb_away`. DNB = P(esito) / (P(1) + P(2))."""
+    ph, pd_, pa = float(p_home), float(p_draw), float(p_away)
+    return {
+        "dc_1x": float(dc_1x_from_1x2(ph, pd_, pa)),
+        "dc_x2": float(dc_x2_from_1x2(ph, pd_, pa)),
+        "dc_12": float(dc_12_from_1x2(ph, pd_, pa)),
+        "dnb_home": float(dnb_home_from_1x2(ph, pd_, pa)),
+        "dnb_away": float(dnb_away_from_1x2(ph, pd_, pa)),
+    }
+
+
+def binary_target_from_1x2(label: Any, outcome: str) -> np.ndarray:
+    """Target binario (0/1) dell'esito derivato dalla etichetta a tre classi
+    (0 casa, 1 pareggio, 2 trasferta). Per DNB il valore sulle righe con
+    pareggio (rimborso) non e' definito: restituisce -1, da escludere."""
+    y3 = np.asarray(label).astype(int)
+    if outcome == "home":
+        return (y3 == CLASS_HOME).astype(int)
+    if outcome == "1x":
+        return (y3 != CLASS_AWAY).astype(int)
+    if outcome == "x2":
+        return (y3 != CLASS_HOME).astype(int)
+    if outcome == "12":
+        return (y3 != CLASS_DRAW).astype(int)
+    if outcome == "dnb":
+        return np.where(y3 == CLASS_DRAW, -1, (y3 == CLASS_HOME).astype(int))
+    if outcome == "dnb_away":
+        return np.where(y3 == CLASS_DRAW, -1, (y3 == CLASS_AWAY).astype(int))
+    raise ValueError(f"outcome non valido: {outcome!r}")
+
+
 def market_fair_1x2(frame: pd.DataFrame) -> pd.DataFrame:
     """Probabilita' del mercato senza margine (colonne `prob_norm_*` della
     1X2) rinormalizzate a somma 1. Righe con quote assenti -> NaN."""
@@ -71,7 +140,8 @@ class Derived1x2Binary(ClassifierMixin, BaseEstimator):
     La colonna `label_column` di X contiene il target 1X2 (0/1/2) ed e' usata
     solo come target: viene tolta dalle feature in fit e in predict. L'`y`
     passato dal chiamante (binario) e' ignorato in fit.
-    `outcome`: "1x" -> P(1X); "dnb" -> P(1)/(P(1)+P(2)).
+    `outcome`: uno di `DERIVED_OUTCOMES` ("home" = h2h, "1x", "x2", "12",
+    "dnb" = P(1)/(P(1)+P(2)), "dnb_away").
     """
 
     def __init__(self, estimator: Any, label_column: str = "y_1x2", outcome: str = "1x"):
@@ -83,7 +153,7 @@ class Derived1x2Binary(ClassifierMixin, BaseEstimator):
         return X.drop(columns=[self.label_column], errors="ignore")
 
     def fit(self, X: pd.DataFrame, y: Any = None):
-        if self.outcome not in ("1x", "dnb"):
+        if self.outcome not in DERIVED_OUTCOMES:
             raise ValueError(f"outcome non valido: {self.outcome!r}")
         if self.label_column not in X.columns:
             raise ValueError(f"Colonna target {self.label_column!r} assente da X")
@@ -99,10 +169,16 @@ class Derived1x2Binary(ClassifierMixin, BaseEstimator):
         full = np.zeros((len(probs), 3))
         for pos, cls in enumerate(classes):
             full[:, int(cls)] = probs[:, pos]
-        p1 = dc_1x_from_1x2(full[:, 0], full[:, 1]) if self.outcome == "1x" else dnb_home_from_1x2(
-            full[:, 0], full[:, 1], full[:, 2]
-        )
+        p1 = DERIVED_OUTCOMES[self.outcome](full[:, 0], full[:, 1], full[:, 2])
         return np.column_stack([1.0 - p1, p1])
+
+    def predict_proba_1x2(self, X: pd.DataFrame) -> np.ndarray:
+        """Le tre probabilita' (casa, pareggio, trasferta) del modello a tre classi."""
+        probs = self.model_.predict_proba(self._features(X))
+        full = np.zeros((len(probs), 3))
+        for pos, cls in enumerate(self.model_.classes_):
+            full[:, int(cls)] = probs[:, pos]
+        return full
 
     def predict(self, X: pd.DataFrame) -> np.ndarray:
         return (self.predict_proba(X)[:, 1] >= 0.5).astype(int)

@@ -17,11 +17,10 @@ Riusa mattoni gia' validati:
 
 from __future__ import annotations
 
-import os
 from dataclasses import dataclass, field
+from datetime import datetime, timezone
 from typing import Any, Optional
 
-import joblib
 import numpy as np
 import pandas as pd
 from joblib import parallel_backend
@@ -42,11 +41,13 @@ from src.ml.evaluation.multiclass_probability_metrics import (
     reorder_probabilities_to_labels,
     temporal_oof_multiclass_probabilities,
 )
+from src.ml.markets.tre_esiti_models import PROB_COLUMNS, MarketLogit3
 from src.ml.validation.temporal_split import expanding_window_splits
 from src.service_ia.pre_processing.feature_selection import FeatureSelectionService
 from src.service_ia.training.market_service.filter_market_service import FilterMarketService
 from src.service_ia.training.model_paths import load_expert_estimator
 from src.service_ia.training.model_registry import ModelRegistry
+from src.storage import bucket_store
 
 MARKET_NAME = "1x2"
 
@@ -99,6 +100,16 @@ def bookmaker_baseline_from_h2h_odds(market_odds: dict[str, Any]) -> dict[str, A
     return compute_market_baseline(market="h2h", odds_rows=odds_rows)
 
 
+def _per_outcome_h2h_features(market_odds: dict[str, Any]) -> dict[str, float]:
+    """Quote SEPARATE per esito (media dei bookmaker di casa, pareggio, trasferta;
+    `prob_norm_*` = probabilita' senza margine). Le feature `odds_*` pooled
+    (`_extract_market_odds_features`) mescolano i tre esiti in un'unica media e restano
+    solo perche' i modelli gia' registrati le attendono tra le colonne."""
+    return FilterMarketService._extract_per_outcome_odds_features(
+        market_odds, allowed_slugs=FilterMarketService.CANONICAL_ODDS_OUTCOMES["h2h"]
+    )
+
+
 def _build_row(match: dict[str, Any]) -> Optional[dict[str, Any]]:
     odds_list = match.get("odds") or []
     if not odds_list:
@@ -125,6 +136,7 @@ def _build_row(match: dict[str, Any]) -> Optional[dict[str, Any]]:
         "raw_h2h_odds": market_odds,
     }
     row.update(FilterMarketService._extract_market_odds_features(market_odds))
+    row.update(_per_outcome_h2h_features(market_odds))
     row.update(FilterMarketService._extract_mean_features(match))
 
     # Senza feature utili (solo colonne di metadati) non ha senso produrre la riga.
@@ -176,6 +188,7 @@ def build_1x2_prediction_frame(match: dict[str, Any]) -> Optional[pd.DataFrame]:
         "prediction_at": match.get("date_match"),
     }
     row.update(FilterMarketService._extract_market_odds_features(market_odds))
+    row.update(_per_outcome_h2h_features(market_odds))
     row.update(FilterMarketService._extract_mean_features(match))
     frame = pd.DataFrame([row]).replace([np.inf, -np.inf], np.nan).fillna(0)
     return frame
@@ -215,7 +228,9 @@ def _filter_valid_splits(y: pd.Series, splits: list[tuple[list[int], list[int]]]
     return valid_splits
 
 
-def _model_space(feature_count: int, selection_method: str) -> dict[str, tuple[Pipeline, dict[str, list[Any]]]]:
+def _model_space(
+    feature_count: int, selection_method: str, include_market_logit: bool = False
+) -> dict[str, tuple[Any, dict[str, list[Any]]]]:
     selector_logistic = FeatureSelectionService.build_selector(selection_method, feature_count)
     selector_rf = FeatureSelectionService.build_selector(selection_method, feature_count)
 
@@ -226,7 +241,7 @@ def _model_space(feature_count: int, selection_method: str) -> dict[str, tuple[P
             return {"selector__n_features_to_select": sorted(set(max(1, min(feature_count, v)) for v in [8, 15]))}
         return {}
 
-    return {
+    space: dict[str, tuple[Any, dict[str, list[Any]]]] = {
         "logistic": (
             Pipeline(
                 steps=[
@@ -254,6 +269,10 @@ def _model_space(feature_count: int, selection_method: str) -> dict[str, tuple[P
             {**_selector_grid(selector_rf), "model__max_depth": [None, 12], "model__min_samples_leaf": [1, 4]},
         ),
     }
+    if include_market_logit:
+        # Logistica multinomiale sui soli logit delle probabilita' 1X2 senza margine: nessun iperparametro.
+        space["market_logit"] = (MarketLogit3(), {})
+    return space
 
 
 def _bookmaker_baseline_report(df: pd.DataFrame) -> dict[str, Any]:
@@ -273,13 +292,38 @@ def _bookmaker_baseline_report(df: pd.DataFrame) -> dict[str, Any]:
     }
 
 
+def _model_key_for_save(registry: Any) -> str:
+    """`best_models/1x2_champion.pkl`, oppure con timestamp se quella chiave e' di un run in uso."""
+    key = f"best_models/{MARKET_NAME}_champion.pkl"
+    try:
+        for run in registry.tail(limit=1000, market=MARKET_NAME):
+            stage = str(run.get("current_stage") or run.get("stage") or "candidate").lower()
+            if str(run.get("model_path") or "").replace("\\", "/").endswith(key) and stage in ("production", "champion"):
+                suffix = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%S")
+                return f"best_models/{MARKET_NAME}_champion_{suffix}.pkl"
+    except Exception:  # registry non leggibile: meglio un file in piu' che uno distrutto
+        suffix = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%S")
+        return f"best_models/{MARKET_NAME}_champion_{suffix}.pkl"
+    return key
+
+
 def train_market_1x2(
     seasons: Optional[list[int]] = None,
     selection_method: str = "kbest",
     save_model: bool = True,
     frame: Optional[pd.DataFrame] = None,
+    only_models: Optional[tuple[str, ...]] = None,
+    calibrate: bool = True,
 ) -> Market1X2TrainResult:
     """Addestra il vero modello 1X2 multiclasse (HOME/DRAW/AWAY).
+
+    `market_logit` (2026-12-08) e' tra i candidati quando il dataset ha le probabilita' di mercato
+    (`prob_norm_*`): logistica multinomiale sui logit del bookmaker senza margine, che nel banco di
+    prova `esiti_tre_esiti_benchmark.py` batte l'ensemble in log loss e RPS. `only_models` restringe
+    la ricerca ai modelli indicati (es. `("market_logit",)`: il champion e' scelto dal punteggio
+    composito, che pesa anche l'F1; con un solo candidato la scelta e' esplicita). `calibrate=False`
+    salta la calibrazione isotonica a cv=3: il `market_logit` e' gia' calibrato e rifittarlo con
+    fold non temporali non serve.
 
     `frame` permette di iniettare un dataset gia' costruito (usato nei
     test): se assente, viene costruito dal DB reale.
@@ -325,7 +369,18 @@ def train_market_1x2(
     model_results: dict[str, dict[str, Any]] = {}
     fitted_estimators: dict[str, Any] = {}
 
-    for model_name, (pipeline, grid) in _model_space(feature_count=X.shape[1], selection_method=selection_method).items():
+    space = _model_space(
+        feature_count=X.shape[1],
+        selection_method=selection_method,
+        include_market_logit=all(c in X.columns for c in PROB_COLUMNS),
+    )
+    if only_models:
+        unknown = set(only_models) - set(space)
+        if unknown:
+            raise ValueError(f"Modelli non disponibili per il 1X2: {sorted(unknown)}")
+        space = {name: value for name, value in space.items() if name in only_models}
+
+    for model_name, (pipeline, grid) in space.items():
         # backend "threading" (non il default "loky" a processi): evita di
         # nidificare due livelli di parallelismo a PROCESSI separati
         # (GridSearchCV + RandomForestClassifier, entrambi n_jobs=-1), che su
@@ -377,6 +432,8 @@ def train_market_1x2(
     calibration_payload: dict[str, Any] = {"enabled": False}
     champion_estimator = champion
     try:
+        if not calibrate:
+            raise RuntimeError("calibrazione disattivata")
         calibration_result = MulticlassCalibrationService.calibrate_estimator(
             estimator=champion, X=X, y=y, cv_splits=cv_splits, class_labels=OUTCOME_LABELS
         )
@@ -396,13 +453,15 @@ def train_market_1x2(
 
     run_metadata = None
     if save_model:
-        model_path = os.path.abspath(os.path.join("best_models", f"{MARKET_NAME}_champion.pkl"))
-        os.makedirs(os.path.dirname(model_path), exist_ok=True)
-        joblib.dump(champion_estimator, model_path)
-
+        # Sul bucket (come tutti gli altri mercati), non su un file locale: il serving risolve il
+        # modello con `resolve_model_key`/`bucket_store`, e un file locale del container di training
+        # andava perso. Un file con la chiave fissa ancora in uso da un run production/champion non
+        # si sovrascrive (rollback e serving lo leggono ancora): in quel caso nome con timestamp.
         registry = ModelRegistry()
+        model_key = _model_key_for_save(registry)
+        bucket_store.put_joblib(model_key, champion_estimator)
         run_metadata = registry.register(
-            model_path=model_path,
+            model_path=model_key,
             market=MARKET_NAME,
             model_name=champion_name,
             feature_names=feature_names,
@@ -463,7 +522,9 @@ class Market1x2Expert:
             raise TypeError("L'estimator caricato non espone predict_proba: interfaccia comune non rispettata")
 
     def predict_proba(self, X: Any) -> np.ndarray:
-        ordered_X = X[self.feature_names] if self.feature_names else X
+        # Una colonna attesa e assente dal frame (squadra senza medie stagionali) vale 0.0 come nel
+        # training, dove il mancante era 0: prima l'assenza faceva fallire l'intera previsione.
+        ordered_X = X.reindex(columns=self.feature_names, fill_value=0.0) if self.feature_names else X
         raw = self.estimator.predict_proba(ordered_X)
         classes = getattr(self.estimator, "classes_", OUTCOME_LABELS)
         return reorder_probabilities_to_labels(classes, raw, OUTCOME_LABELS)

@@ -1176,10 +1176,17 @@ class TestApplyTrue1x2(unittest.TestCase):
         ):
             DashboardService()._apply_true_1x2(payload, self._match())
 
+        derived = payload["1x2"].pop("derived")
         self.assertEqual(
             payload["1x2"],
             {"probabilities": {"HOME": 0.55, "DRAW": 0.20, "AWAY": 0.25}, "model_name": "market_1x2", "run_id": "run-1x2"},
         )
+        # Doppie chance e Draw No Bet dalle stesse tre probabilita'.
+        self.assertAlmostEqual(derived["dc_1x"], 0.75)
+        self.assertAlmostEqual(derived["dc_x2"], 0.45)
+        self.assertAlmostEqual(derived["dc_12"], 0.80)
+        self.assertAlmostEqual(derived["dnb_home"], 0.55 / 0.80)
+        self.assertAlmostEqual(derived["dnb_home"] + derived["dnb_away"], 1.0)
         # Il mercato binario legacy resta intatto - compatibilita' col BFF.
         self.assertEqual(payload["h2h"], {"prediction": 1, "probability": 0.7, "model_name": "m", "run_id": "r1"})
 
