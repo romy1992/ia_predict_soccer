@@ -103,8 +103,8 @@ class RunMetricsContainClassificationTest(unittest.TestCase):
     def test_market_1x2_registers_classification_in_metrics(self):
         df = build_1x2_dataset_from_records(matches_1x2(n=220))
         with mock.patch("src.ml.markets.market_1x2.ModelRegistry") as registry_cls, mock.patch(
-            "src.ml.markets.market_1x2.joblib.dump"
-        ), mock.patch("src.ml.markets.market_1x2.os.makedirs"):
+            "src.ml.markets.market_1x2.bucket_store.put_joblib"
+        ):
             registry_cls.return_value.register.return_value = {"stage": "candidate"}
             train_market_1x2(frame=df, save_model=True)
         metrics = registry_cls.return_value.register.call_args.kwargs["metrics"]
