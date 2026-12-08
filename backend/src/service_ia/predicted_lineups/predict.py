@@ -77,114 +77,205 @@ def _save(session: Session, model, frame: pd.DataFrame, names: pd.DataFrame, *, 
         ))
 
 
-def _one_market(session: Session, model, bundle: dict, build, *, fixture_id: int, kickoff: str,
-                league: int, season: int, home_id: int, away_id: int, starters: list[dict],
-                history_leagues: list[int], seasons: list[int], extra_frame, build_kwargs=None) -> str:
-    previous = _latest(session, model, fixture_id)
-    if previous and previous[2] == "official":
-        return "gia_ufficiale"
-    if _same_saved_lineup(previous, starters):
-        return "stessa_formazione"
-    matches, lineups, events = load_raw(session, history_leagues, seasons, _FINISHED)
-    upcoming_match = pd.DataFrame(
-        [(fixture_id, kickoff, league, season, home_id, away_id)],
-        columns=["fixture_id", "date_match", "league", "season", "home_id", "away_id"],
-    )
-    upcoming_lineup = pd.DataFrame(
-        [(fixture_id, int(item["player_id"]), int(item["team_id"]), item.get("position"), True) for item in starters],
-        columns=["fixture_id", "player_id", "team_id", "position", "is_starter"],
-    )
-    all_matches = pd.concat([matches, upcoming_match], ignore_index=True)
-    all_lineups = pd.concat([lineups, upcoming_lineup], ignore_index=True)
-    # Un bundle v2/v3 usa colonne da statistiche per giocatore e di squadra: vanno caricate come fa il job
-    # delle predizioni ufficiali, altrimenti mancano le colonne e la previsione fallisce (o usa NaN).
-    kwargs = build_kwargs(matches) if build_kwargs else {}
-    frame = build(all_matches, all_lineups, events, *extra_frame(all_matches), upcoming_fixture_ids=[fixture_id],
-                  **kwargs)
-    frame = frame[frame["fixture_id"] == fixture_id].copy()
-    if frame.empty:
-        return "senza_feature"
-    if previous and previous[2] == "predicted" and previous[1] == {int(p) for p in frame["player_id"]}:
-        return "stessa_formazione"
+class HistoryCache:
+    """Storico caricato UNA volta per giro (partite, formazioni, eventi, statistiche, arbitri) invece che per
+    ogni partita: il caricamento e la ricostruzione dello storico erano il costo dominante (1,5-3 minuti a
+    partita) e sono identici per tutte le partite del giro. Pigro: le tabelle di statistiche si caricano solo se
+    un bundle le usa."""
+
+    def __init__(self, session: Session, leagues: list[int], seasons: list[int]):
+        self.session, self.leagues, self.seasons = session, leagues, seasons
+        self._raw = None
+        self._stats = None
+        self._team_stats = None
+        self._referees = None
+
+    def raw(self):
+        if self._raw is None:
+            self._raw = load_raw(self.session, self.leagues, self.seasons, _FINISHED)
+        return self._raw
+
+    def stats(self) -> pd.DataFrame:
+        if self._stats is None:
+            self._stats = load_stats(self.session, self.raw()[0]["fixture_id"].tolist())
+        return self._stats
+
+    def team_stats(self) -> pd.DataFrame:
+        if self._team_stats is None:
+            self._team_stats = load_team_stats(self.session, self.raw()[0]["fixture_id"].tolist())
+        return self._team_stats
+
+    def referees(self, upcoming_ids: list[int]) -> pd.DataFrame:
+        if self._referees is None:
+            self._referees = load_referees(self.session, self.raw()[0]["fixture_id"].tolist())
+        return pd.concat([self._referees, load_referees(self.session, upcoming_ids)], ignore_index=True)
+
+
+def _waves(items: list[dict]) -> list[list[dict]]:
+    """Gruppi di partite SENZA squadre in comune: una partita da giocare conta come "giocata a 0 gol" nella
+    forma della squadra e come presenza nello storico dei giocatori, quindi due partite della stessa squadra
+    nello stesso calcolo si contaminerebbero. Di solito basta un gruppo."""
+    waves: list[tuple[set[int], list[dict]]] = []
+    for item in items:
+        teams = {int(item["home_id"]), int(item["away_id"])}
+        for used, members in waves:
+            if not used & teams:
+                used |= teams
+                members.append(item)
+                break
+        else:
+            waves.append((set(teams), [item]))
+    return [members for _used, members in waves]
+
+
+def _market_batch(session: Session, model, bundle: dict, build, items: list[dict], cache: HistoryCache,
+                  build_kwargs, extra_frame) -> dict[int, str]:
+    """Una previsione per ogni partita di `items`, con storico e calcolo delle feature condivisi."""
     from src.service_ia.player_cards import model_store as cards_store
     from src.service_ia.scorer import model_store as scorer_store
 
+    out: dict[int, str] = {}
+    pending: list[tuple[dict, Any]] = []
+    for item in items:
+        previous = _latest(session, model, item["fixture_id"])
+        if previous and previous[2] == "official":
+            out[item["fixture_id"]] = "gia_ufficiale"
+        elif _same_saved_lineup(previous, item["starters"]):
+            out[item["fixture_id"]] = "stessa_formazione"
+        else:
+            pending.append((item, previous))
+    previous_of = {item["fixture_id"]: previous for item, previous in pending}
     predict = scorer_store.predict_proba if model is PlayerScorerPrediction else cards_store.predict_proba
-    frame["probability"] = predict(bundle, frame)
-    revision = (previous[0] + 1) if previous else 1
-    names = pd.DataFrame(starters)[["player_id", "player_name", "team_name"]]
-    _save(session, model, frame, names, fixture_id=fixture_id, kickoff=kickoff, revision=revision,
-          model_version=bundle.get("run_id") or bundle.get("version") or "production")
-    return "predicted"
+
+    def run_wave(wave: list[dict]) -> None:
+        matches, lineups, events = cache.raw()
+        ids = [int(item["fixture_id"]) for item in wave]
+        upcoming_match = pd.DataFrame(
+            [(i["fixture_id"], i["kickoff"], i["league"], i["season"], i["home_id"], i["away_id"]) for i in wave],
+            columns=["fixture_id", "date_match", "league", "season", "home_id", "away_id"],
+        )
+        upcoming_lineup = pd.DataFrame(
+            [(i["fixture_id"], int(s["player_id"]), int(s["team_id"]), s.get("position"), True)
+             for i in wave for s in i["starters"]],
+            columns=["fixture_id", "player_id", "team_id", "position", "is_starter"],
+        )
+        all_matches = pd.concat([matches, upcoming_match], ignore_index=True)
+        all_lineups = pd.concat([lineups, upcoming_lineup], ignore_index=True)
+        frame_all = build(all_matches, all_lineups, events, *extra_frame(ids), upcoming_fixture_ids=ids,
+                          **build_kwargs())
+        for item in wave:
+            fixture_id = item["fixture_id"]
+            frame = frame_all[frame_all["fixture_id"] == fixture_id].copy()
+            if frame.empty:
+                out[fixture_id] = "senza_feature"
+                continue
+            previous = previous_of[fixture_id]
+            if previous and previous[2] == "predicted" and previous[1] == {int(p) for p in frame["player_id"]}:
+                out[fixture_id] = "stessa_formazione"
+                continue
+            frame["probability"] = predict(bundle, frame)
+            revision = (previous[0] + 1) if previous else 1
+            names = pd.DataFrame(item["starters"])[["player_id", "player_name", "team_name"]]
+            _save(session, model, frame, names, fixture_id=fixture_id, kickoff=item["kickoff"], revision=revision,
+                  model_version=bundle.get("run_id") or bundle.get("version") or "production")
+            out[fixture_id] = "predicted"
+
+    def run_safely(wave: list[dict]) -> None:
+        try:
+            run_wave(wave)
+        except Exception:  # noqa: BLE001 - una partita non blocca le altre
+            if len(wave) > 1:  # il difetto e' di una partita sola: le altre si salvano lo stesso
+                logger.exception("Formazioni previste: gruppo di %s partite non calcolato, riprovo una a una", len(wave))
+                for single in wave:
+                    run_safely([single])
+                return
+            logger.exception("Formazione prevista: previsione non calcolata per %s", wave[0]["fixture_id"])
+            out[wave[0]["fixture_id"]] = "errore"
+
+    for wave in _waves([item for item, _previous in pending]):
+        run_safely(wave)
+    return out
 
 
-def _scorer_build_kwargs(session: Session, bundle: dict):
+def _scorer_build_kwargs(bundle: dict, cache: HistoryCache):
     from src.service_ia.scorer import model_store
 
-    def kwargs(history: pd.DataFrame) -> dict[str, Any]:
-        ids = history["fixture_id"].tolist()
+    def kwargs() -> dict[str, Any]:
         out: dict[str, Any] = {}
         if model_store.bundle_uses_stats(bundle):
-            out["stats"] = load_stats(session, ids)
+            out["stats"] = cache.stats()
         if model_store.bundle_uses_extra(bundle):
-            out["team_stats"] = load_team_stats(session, ids)
+            out["team_stats"] = cache.team_stats()
         return out
 
     return kwargs
 
 
-def _cards_build_kwargs(session: Session, bundle: dict):
+def _cards_build_kwargs(bundle: dict, cache: HistoryCache):
     from src.service_ia.player_cards import model_store
 
-    def kwargs(history: pd.DataFrame) -> dict[str, Any]:
+    def kwargs() -> dict[str, Any]:
         out: dict[str, Any] = {"with_extra": model_store.bundle_uses_extra(bundle)}
         if model_store.bundle_uses_stats(bundle):
-            out["stats"] = load_stats(session, history["fixture_id"].tolist())
+            out["stats"] = cache.stats()
         return out
 
     return kwargs
+
+
+def apply_predictions_batch(session: Session, items: list[dict], *, scorer_bundle: Optional[dict],
+                            cards_bundle: Optional[dict], now: Optional[datetime] = None,
+                            cache: Optional[HistoryCache] = None) -> dict[int, dict[str, Any]]:
+    """Come `apply_initial_predictions` per molte partite insieme: lo storico si carica e le feature si
+    costruiscono una volta per gruppo di partite invece che una volta per partita. `items`: dict con
+    fixture_id, kickoff, league, season, home_id, away_id, starters (ID API-Sports). Ritorna fixture_id ->
+    {"scorers": esito, "cards": esito}."""
+    now = now or datetime.now(timezone.utc)
+    seasons = list(range(now.year - HISTORY_SEASONS_BACK, now.year + 1))
+    reports: dict[int, dict[str, Any]] = {}
+    valid: list[dict] = []
+    for item in items:
+        starters = item["starters"]
+        if len(starters) != 22 or len({int(s["player_id"]) for s in starters}) != 22:
+            reports[item["fixture_id"]] = {"scorers": "formazione_incompleta", "cards": "formazione_incompleta"}
+        else:
+            valid.append(item)
+            reports[item["fixture_id"]] = {}
+    if not valid:
+        return reports
+    cache = cache or HistoryCache(session, list(SCORER_HISTORY_LEAGUES), seasons)
+    jobs = (
+        ("scorers", scorer_bundle, PlayerScorerPrediction, build_scorers,
+         lambda: _scorer_build_kwargs(scorer_bundle, cache), lambda ids: ()),
+        ("cards", cards_bundle, PlayerCardPrediction, build_cards,
+         lambda: _cards_build_kwargs(cards_bundle, cache), lambda ids: (cache.referees(ids),)),
+    )
+    committed = False
+    for key, bundle, model, build, kwargs_factory, extra_frame in jobs:
+        if bundle is None:
+            for item in valid:
+                reports[item["fixture_id"]][key] = "nessun_modello"
+            continue
+        try:
+            result = _market_batch(session, model, bundle, build, valid, cache, kwargs_factory(), extra_frame)
+        except Exception:  # noqa: BLE001
+            logger.exception("Formazioni previste: mercato %s non calcolato", key)
+            result = {item["fixture_id"]: "errore" for item in valid}
+        for fixture_id, outcome in result.items():
+            reports[fixture_id][key] = outcome
+        committed = committed or "predicted" in result.values()
+    if committed:
+        session.commit()
+    return reports
 
 
 def apply_initial_predictions(session: Session, *, fixture_id: int, kickoff: str, league: int, season: int,
                               home_id: int, away_id: int, starters: list[dict],
                               scorer_bundle: Optional[dict], cards_bundle: Optional[dict],
                               now: Optional[datetime] = None) -> dict[str, Any]:
-    """`starters` usa gli ID API-Sports. Il valore di mercato non entra nel calcolo."""
-    now = now or datetime.now(timezone.utc)
-    if len(starters) != 22 or len({int(item["player_id"]) for item in starters}) != 22:
-        return {"scorers": "formazione_incompleta", "cards": "formazione_incompleta"}
-    seasons = list(range(now.year - HISTORY_SEASONS_BACK, now.year + 1))
-    leagues = list(SCORER_HISTORY_LEAGUES)
-    report: dict[str, Any] = {}
-    if scorer_bundle is None:
-        report["scorers"] = "nessun_modello"
-    else:
-        try:
-            report["scorers"] = _one_market(
-                session, PlayerScorerPrediction, scorer_bundle, build_scorers,
-                fixture_id=fixture_id, kickoff=kickoff, league=league, season=season,
-                home_id=home_id, away_id=away_id, starters=starters, history_leagues=leagues,
-                seasons=seasons, extra_frame=lambda _matches: (),
-                build_kwargs=_scorer_build_kwargs(session, scorer_bundle),
-            )
-        except Exception:  # noqa: BLE001 - una partita non blocca le altre
-            logger.exception("Formazione prevista: previsione marcatori non calcolata per %s", fixture_id)
-            report["scorers"] = "errore"
-    if cards_bundle is None:
-        report["cards"] = "nessun_modello"
-    else:
-        try:
-            report["cards"] = _one_market(
-                session, PlayerCardPrediction, cards_bundle, build_cards,
-                fixture_id=fixture_id, kickoff=kickoff, league=league, season=season,
-                home_id=home_id, away_id=away_id, starters=starters, history_leagues=leagues,
-                seasons=seasons,
-                extra_frame=lambda matches: (load_referees(session, matches["fixture_id"].tolist()),),
-                build_kwargs=_cards_build_kwargs(session, cards_bundle),
-            )
-        except Exception:  # noqa: BLE001
-            logger.exception("Formazione prevista: previsione ammoniti non calcolata per %s", fixture_id)
-            report["cards"] = "errore"
-    if report.get("scorers") == "predicted" or report.get("cards") == "predicted":
-        session.commit()
-    return report
+    """Una partita sola (`apply_predictions_batch` con un elemento). `starters` usa gli ID API-Sports. Il valore
+    di mercato non entra nel calcolo."""
+    item = {"fixture_id": fixture_id, "kickoff": kickoff, "league": league, "season": season,
+            "home_id": home_id, "away_id": away_id, "starters": starters}
+    return apply_predictions_batch(session, [item], scorer_bundle=scorer_bundle, cards_bundle=cards_bundle,
+                                   now=now)[fixture_id]

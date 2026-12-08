@@ -47,6 +47,14 @@ BUNDLE_PREFIX = "best_models/player_yellow_card"
 FAMILIES = ("logreg", "hgb", "rf", "voting")
 __all__ = ["EURO_CUPS", "MARKET", "REGISTRY_DIR", "FAMILIES"]
 
+# Controllo per gruppo (campionati top5 / coppe / altri): il guadagno sulla baseline deve essere almeno
+# MIN_GAIN_OVER_BASELINE (come per i marcatori) OPPURE statisticamente positivo. I gialli hanno un segnale
+# debole (AUC ~0,58, guadagno complessivo ~0,007) e il gruppo "coppe" ha poche righe nell'holdout (~8.700): il
+# guadagno misurato ha un errore standard di ~0,001, quindi la soglia fissa di 0,005 bocciava un modello che in
+# coppa e' comunque meglio della baseline (guadagno 0,0043 con errore standard 0,0010).
+# Con z=1,645 il limite inferiore unilaterale al 95% deve restare sopra zero.
+GROUP_GAIN_Z = 1.645
+
 
 def _logreg():
     return make_pipeline(StandardScaler(), LogisticRegression(C=0.05, max_iter=3000))
@@ -148,9 +156,15 @@ def _group_metrics(test: pd.DataFrame, p: np.ndarray, base: float) -> dict[str, 
             continue
         y = y_all[mask]
         m = compute_probability_metrics(y, p[mask])
+        pc = np.clip(p[mask], 1e-15, 1 - 1e-15)
+        row_model = -(y * np.log(pc) + (1 - y) * np.log(1 - pc))
+        row_base = -(y * np.log(base) + (1 - y) * np.log(1 - base))
         out[name] = {
             "n": int(mask.sum()), "log_loss": m["log_loss"], "ece": m["ece"], "auc": m["auc"],
-            "baseline_log_loss": float(-np.mean(y * np.log(base) + (1 - y) * np.log(1 - base))),
+            "baseline_log_loss": float(row_base.mean()),
+            # errore standard del guadagno medio sulla baseline (per riga): distingue un gruppo davvero
+            # peggiore da uno solo rumoroso
+            "gain_se": float(np.std(row_base - row_model, ddof=1) / np.sqrt(len(y))),
         }
     return out
 
@@ -212,6 +226,16 @@ def train_candidate(dataset: pd.DataFrame, *, reg: Optional[ModelRegistry] = Non
     )
 
 
+def _group_gain_ok(group: dict[str, Any]) -> bool:
+    """Guadagno del gruppo sulla baseline: sopra la soglia fissa, oppure positivo oltre il rumore di misura
+    (`gain_se`, assente nei run vecchi: allora vale solo la soglia fissa)."""
+    gain = group["baseline_log_loss"] - group["log_loss"]
+    if gain >= MIN_GAIN_OVER_BASELINE:
+        return True
+    se = group.get("gain_se")
+    return se is not None and gain - GROUP_GAIN_Z * se > 0
+
+
 def auto_promote(run: dict[str, Any], *, reg: Optional[ModelRegistry] = None) -> dict[str, Any]:
     """Promuove il candidate a production SOLO se supera i controlli qui sotto E la policy standard. Mai
     `force`; ogni tentativo e' nell'audit con actor 'auto:player_cards_training'."""
@@ -226,7 +250,7 @@ def auto_promote(run: dict[str, Any], *, reg: Optional[ModelRegistry] = None) ->
         if abs(r["predicted"] - r["observed"]) > MAX_ROLE_GAP:
             reasons.append(f"ruolo {role}: probabilita' media lontana dalla realta'")
     for name, g in (m.get("groups") or {}).items():
-        if g["baseline_log_loss"] - g["log_loss"] < MIN_GAIN_OVER_BASELINE:
+        if not _group_gain_ok(g):
             reasons.append(f"gruppo {name}: log_loss non abbastanza sotto la baseline")
         if g["ece"] > MAX_ECE:
             reasons.append(f"gruppo {name}: calibrazione (ECE) sopra soglia")

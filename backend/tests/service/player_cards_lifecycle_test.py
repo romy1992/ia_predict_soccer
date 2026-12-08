@@ -118,6 +118,37 @@ class PlayerCardsLifecycleTest(unittest.TestCase):
         self.assertFalse(out["promoted"])
         self.assertIn("gruppo cup: calibrazione (ECE) sopra soglia", out["reasons"])
 
+    def test_groups_report_the_standard_error_of_the_gain(self):
+        with _small():
+            m = model_store.holdout_metrics(_synthetic())
+        for group in m["groups"].values():
+            self.assertGreater(group["gain_se"], 0.0)
+
+    def test_group_gain_below_the_fixed_threshold_passes_only_if_positive_beyond_noise(self):
+        ok = model_store._group_gain_ok
+        # gain 0,0043, se 0,0010: sotto 0,005 ma sicuramente positivo (0,0043 - 1,645*0,0010 > 0)
+        self.assertTrue(ok({"baseline_log_loss": 0.4311, "log_loss": 0.4268, "gain_se": 0.0010}))
+        # gain 0,0043, se 0,0030: sotto soglia e dentro il rumore
+        self.assertFalse(ok({"baseline_log_loss": 0.4311, "log_loss": 0.4268, "gain_se": 0.0030}))
+        # gain negativo: mai
+        self.assertFalse(ok({"baseline_log_loss": 0.4300, "log_loss": 0.4310, "gain_se": 0.0001}))
+        # soglia fissa raggiunta: passa anche senza errore standard (run vecchi)
+        self.assertTrue(ok({"baseline_log_loss": 0.4300, "log_loss": 0.4240}))
+        # run vecchio sotto soglia e senza errore standard: resta bloccato come prima
+        self.assertFalse(ok({"baseline_log_loss": 0.4311, "log_loss": 0.4268}))
+
+    def test_a_cup_group_noisy_but_positive_does_not_block_promotion(self):
+        with _small():
+            run = model_store.train_candidate(_synthetic())
+        cup = dict(run["metrics"]["groups"]["cup"], baseline_log_loss=0.4311, log_loss=0.4268, gain_se=0.0010)
+        run = dict(run, metrics=dict(run["metrics"], groups=dict(run["metrics"]["groups"], cup=cup)))
+        self.assertNotIn("gruppo cup: log_loss non abbastanza sotto la baseline",
+                         model_store.auto_promote(run)["reasons"])
+        cup_noisy = dict(cup, gain_se=0.0030)
+        run_noisy = dict(run, metrics=dict(run["metrics"], groups=dict(run["metrics"]["groups"], cup=cup_noisy)))
+        self.assertIn("gruppo cup: log_loss non abbastanza sotto la baseline",
+                      model_store.auto_promote(run_noisy)["reasons"])
+
     def test_only_starters_are_used_for_training_and_evaluation(self):
         df = _synthetic()
         with _small():

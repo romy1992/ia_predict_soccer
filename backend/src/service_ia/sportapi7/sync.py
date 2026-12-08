@@ -25,7 +25,7 @@ from sqlalchemy.orm import Session
 from src.service_ia.predicted_lineups.roster import PlayerMap, TeamRoster, map_player, position_for
 from src.service_ia.predicted_lineups.models import LineupPlayer, LineupSnapshot
 from src.service_ia.predicted_lineups.parsed import ParsedLineup, ParsedPlayer
-from src.service_ia.predicted_lineups.predict import apply_initial_predictions
+from src.service_ia.predicted_lineups.predict import apply_predictions_batch
 from src.service_ia.predicted_lineups.store import load_bundles, lineup_hash, player_row, refresh_identities, team_roster, starter_rows, utc
 from src.service_ia.predicted_lineups.validate import assess
 from src.service_ia.model.match import Match
@@ -202,6 +202,7 @@ def sync_predicted_lineups(
         "no_lineup": 0, "truncated": False, "errors": [],
     }
     team_of: dict[int, int] = {}
+    pending: list[dict[str, Any]] = []  # partite da prevedere: storico e feature si calcolano una volta a fine giro
     try:
         maps = _map_matches(session, client, upcoming, now, max_requests, report)
         team_of = {int(item.team_id): int(item.sportapi7_team_id)
@@ -219,7 +220,7 @@ def sync_predicted_lineups(
             if client.requests_made >= max_requests:
                 raise _Budget()
             try:
-                _one_fixture(session, client, row, mapped, team_of, now, report, scorer_bundle, cards_bundle)
+                _one_fixture(session, client, row, mapped, team_of, now, report, pending)
             except (SportApi7AuthError, SportApi7QuotaError):
                 raise
             except SportApi7Error as exc:
@@ -231,13 +232,14 @@ def sync_predicted_lineups(
                 report["errors"].append({"fixture_id": fixture_id, "message": type(exc).__name__})
     except _Budget:
         report["truncated"] = True
+    _predict_pending(session, pending, now, report, scorer_bundle, cards_bundle)
     report["requests"] = client.requests_made
     return report
 
 
 def _one_fixture(session: Session, client: SportApi7Client, row: Any, mapped: SportApi7MatchMap,
                  team_of: dict[int, int], now: datetime, report: dict[str, Any],
-                 scorer_bundle: Optional[dict], cards_bundle: Optional[dict]) -> None:
+                 pending: list[dict[str, Any]]) -> None:
     fixture_id, home_id, away_id = int(row.id_fixture), int(row.id_team_home), int(row.id_team_away)
     expected_home, expected_away = team_of.get(home_id), team_of.get(away_id)
     raw = client.lineups(int(mapped.event_id))
@@ -284,11 +286,27 @@ def _one_fixture(session: Session, client: SportApi7Client, row: Any, mapped: Sp
     if assessment.reliability == "validated" and parsed.lineup_type == "predicted":
         starters = starter_rows(parsed.home, home_maps, home_id, row.name_home)
         starters += starter_rows(parsed.away, away_maps, away_id, row.name_away)
-        predicted = apply_initial_predictions(
-            session, fixture_id=fixture_id, kickoff=row.date_match, league=int(row.league_match),
-            season=int(row.season or now.year), home_id=home_id, away_id=away_id, starters=starters,
-            scorer_bundle=scorer_bundle, cards_bundle=cards_bundle, now=now,
-        )
+        pending.append({
+            "fixture_id": fixture_id, "kickoff": row.date_match, "league": int(row.league_match),
+            "season": int(row.season or now.year), "home_id": home_id, "away_id": away_id, "starters": starters,
+        })
+
+
+def _predict_pending(session: Session, pending: list[dict[str, Any]], now: datetime, report: dict[str, Any],
+                     scorer_bundle: Optional[dict], cards_bundle: Optional[dict]) -> None:
+    """Previsioni delle formazioni probabili validate del giro, in un solo calcolo (lo storico dei giocatori e
+    le sue feature non dipendono dalla partita: prima si ricostruivano a ogni partita, 1,5-3 minuti l'una)."""
+    if not pending:
+        return
+    try:
+        results = apply_predictions_batch(session, pending, scorer_bundle=scorer_bundle, cards_bundle=cards_bundle,
+                                          now=now)
+    except Exception as exc:  # noqa: BLE001 - le formazioni sono gia' salvate: la previsione si ritenta al giro dopo
+        logger.exception("SportAPI7: previsioni delle formazioni probabili non calcolate")
+        session.rollback()
+        report["errors"].append({"fixture_id": None, "message": type(exc).__name__})
+        return
+    for predicted in results.values():
         if predicted.get("scorers") == "predicted":
             report["predicted_scorers"] += 1
         if predicted.get("cards") == "predicted":
