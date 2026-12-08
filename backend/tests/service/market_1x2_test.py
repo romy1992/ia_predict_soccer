@@ -10,6 +10,7 @@ from src.ml.markets.market_1x2 import (
     OUTCOME_LABELS,
     bookmaker_baseline_from_h2h_odds,
     build_1x2_dataset_from_records,
+    build_1x2_prediction_frame,
     label_1x2,
     train_market_1x2,
 )
@@ -97,6 +98,16 @@ class TestBuild1x2Dataset(unittest.TestCase):
         ordered_dates = pd.to_datetime(df["prediction_at"], utc=True)
         self.assertTrue((ordered_dates.diff().dropna() >= pd.Timedelta(0)).all())
 
+    def test_quote_per_esito_e_probabilita_senza_margine(self):
+        matches = _synthetic_matches(n=30)
+        df = build_1x2_dataset_from_records(matches)
+        for col in ("prob_norm_home", "prob_norm_draw", "prob_norm_away", "overround", "odds_mean_draw"):
+            self.assertIn(col, df.columns)
+        np.testing.assert_allclose(df[["prob_norm_home", "prob_norm_draw", "prob_norm_away"]].sum(axis=1), 1.0, atol=1e-9)
+        self.assertTrue((df["odds_mean_draw"] == 3.3).all())
+        frame = build_1x2_prediction_frame(matches[0])
+        self.assertAlmostEqual(float(frame[["prob_norm_home", "prob_norm_draw", "prob_norm_away"]].sum(axis=1).iloc[0]), 1.0)
+
     def test_no_odds_no_row(self):
         match = _synthetic_matches(n=1)[0]
         match["odds"] = []
@@ -127,6 +138,40 @@ class TestTrainMarket1x2(unittest.TestCase):
 
         baseline = result.details["bookmaker_baseline"]
         self.assertGreater(baseline["available_rows"], 0)
+
+    def test_market_logit_is_a_candidate_and_can_be_forced(self):
+        df = build_1x2_dataset_from_records(_synthetic_matches(n=220))
+        result = train_market_1x2(frame=df, save_model=False)
+        self.assertIn("market_logit", result.details["models"])
+
+        solo = train_market_1x2(frame=df, save_model=False, only_models=("market_logit",), calibrate=False)
+        self.assertEqual(solo.status, "trained")
+        self.assertEqual(solo.champion, "market_logit")
+        self.assertEqual(list(solo.details["models"]), ["market_logit"])
+        self.assertFalse(solo.details["calibration"]["enabled"])
+        classification = solo.details["models"]["market_logit"]["classification"]
+        self.assertEqual(classification["labels"], list(OUTCOME_LABELS))
+
+    def test_save_model_writes_to_bucket_and_registers_the_key(self):
+        from src.service_ia.training.model_registry import ModelRegistry
+        from src.storage import bucket_store
+
+        df = build_1x2_dataset_from_records(_synthetic_matches(n=220))
+        result = train_market_1x2(frame=df, save_model=True, only_models=("market_logit",), calibrate=False)
+        run = result.details["run"]
+        self.assertEqual(run["model_path"], "best_models/1x2_champion.pkl")
+        self.assertTrue(bucket_store.exists("best_models/1x2_champion.pkl"))
+        expert = Market1x2Expert.from_estimator(
+            bucket_store.get_joblib(run["model_path"]), feature_names=run["feature_names"]
+        )
+        proba = expert.predict_proba(df.drop(columns=["y", "market", "id_fixture", "season", "league", "prediction_at", "raw_h2h_odds"]).head(5))
+        np.testing.assert_allclose(proba.sum(axis=1), 1.0, atol=1e-9)
+        self.assertEqual(ModelRegistry().get_run(run["run_id"])["stage"], "candidate")
+
+    def test_only_models_unknown_raises(self):
+        df = build_1x2_dataset_from_records(_synthetic_matches(n=220))
+        with self.assertRaises(ValueError):
+            train_market_1x2(frame=df, save_model=False, only_models=("inesistente",))
 
     def test_unexpected_labels_raise_value_error(self):
         df = build_1x2_dataset_from_records(_synthetic_matches(n=30))
@@ -165,6 +210,21 @@ class TestMarket1x2Expert(unittest.TestCase):
         home_col_raw = raw[:, list(model.classes_).index("HOME")]
         home_col_index = OUTCOME_LABELS.index("HOME")
         np.testing.assert_allclose(proba[:, home_col_index], home_col_raw)
+
+    def test_missing_feature_columns_are_filled_with_zero_like_training(self):
+        class Capture:
+            classes_ = np.array(["AWAY", "DRAW", "HOME"])
+
+            def predict_proba(self, X):
+                self.seen = X.copy()
+                return np.tile([0.2, 0.3, 0.5], (len(X), 1))
+
+        est = Capture()
+        expert = Market1x2Expert.from_estimator(est, feature_names=["a", "b", "mancante"])
+        proba = expert.predict_proba(pd.DataFrame({"b": [2.0], "a": [1.0]}))
+        self.assertEqual(list(est.seen.columns), ["a", "b", "mancante"])
+        self.assertEqual(float(est.seen["mancante"].iloc[0]), 0.0)
+        np.testing.assert_allclose(proba, [[0.5, 0.3, 0.2]])
 
     def test_predict_proba_dict_exposes_three_named_probabilities(self):
         model, X = self._fitted_multiclass_estimator()

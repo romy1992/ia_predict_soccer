@@ -55,19 +55,21 @@ class TestFeatureSetOfRun(unittest.TestCase):
 
 class TestResolveFeatureSet(unittest.TestCase):
     def test_default_per_mercato(self):
-        for market in ("goal_no_goal", "under_over_1_5", "under_over_2_5", "under_over_3_5"):
-            self.assertEqual(default_feature_set(market), FEATURE_SET_GOAL_DIST)
-        # i profili precedenti restano richiedibili (confronto, rollback di un training)
-        self.assertEqual(resolve_feature_set("goal_no_goal", FEATURE_SET_GG_WIDE), FEATURE_SET_GG_WIDE)
-        self.assertEqual(resolve_feature_set("under_over_3_5", FEATURE_SET_XG_NAN), FEATURE_SET_XG_NAN)
+        # default invariati: i profili della notte 2026-12-08 sono opt-in finche' l'utente non decide
+        self.assertEqual(default_feature_set("goal_no_goal"), FEATURE_SET_GG_WIDE)
         self.assertEqual(default_feature_set("dc"), FEATURE_SET_DC_FROM_1X2)
-        for market in ("h2h", "corners", "cards"):
+        for market in ("h2h", "under_over_1_5", "under_over_2_5", "under_over_3_5", "corners", "cards"):
             self.assertEqual(default_feature_set(market), FEATURE_SET_LEGACY)
+        for market in ("goal_no_goal", "under_over_1_5", "under_over_2_5", "under_over_3_5"):
+            self.assertEqual(resolve_feature_set(market, FEATURE_SET_GOAL_DIST), FEATURE_SET_GOAL_DIST)
+        for market in ("h2h", "dc"):
+            self.assertEqual(resolve_feature_set(market, "from_1x2_logit_v1"), "from_1x2_logit_v1")
+        self.assertEqual(resolve_feature_set("under_over_3_5", FEATURE_SET_XG_NAN), FEATURE_SET_XG_NAN)
 
     def test_legacy_sempre_richiedibile_e_profilo_sbagliato_rifiutato(self):
         self.assertEqual(resolve_feature_set("goal_no_goal", "legacy"), FEATURE_SET_LEGACY)
-        self.assertEqual(resolve_feature_set("under_over_2_5"), FEATURE_SET_GOAL_DIST)
-        self.assertEqual(resolve_feature_set("under_over_2_5", "legacy"), FEATURE_SET_LEGACY)
+        self.assertEqual(resolve_feature_set("under_over_2_5"), FEATURE_SET_LEGACY)
+        self.assertEqual(resolve_feature_set("h2h", "legacy"), FEATURE_SET_LEGACY)
         with self.assertRaises(ValueError):
             resolve_feature_set("h2h", FEATURE_SET_XG_NAN)
         with self.assertRaises(ValueError):

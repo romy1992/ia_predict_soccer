@@ -27,15 +27,22 @@ from src.ml.evaluation.probability_metrics import (
     grouped_probability_report,
     temporal_oof_probabilities,
 )
-from src.ml.calibration.calibration_service import DEFAULT_PROBABILITY_CLIP, CalibrationService
+from src.ml.calibration.calibration_service import (
+    DEFAULT_PROBABILITY_CLIP,
+    CalibrationService,
+    ClippedProbabilityCalibrator,
+)
 from src.ml.markets.esiti_derivations import Derived1x2Binary
 from src.ml.markets.profile_datasets import build_profile_dataset
+from src.ml.markets.tre_esiti_models import MarketLogit3
 from src.ml.serving.feature_profiles import (
     FEATURE_SET_DC_FROM_1X2,
+    FEATURE_SET_FROM_1X2_LOGIT,
     FEATURE_SET_GG_WIDE,
     FEATURE_SET_GOAL_DIST,
     FEATURE_SET_LEGACY,
     LABEL_1X2_COLUMN,
+    derived_outcome as derived_outcome_for,
     feature_set_extra,
     feature_set_of_run,
     resolve_feature_set,
@@ -188,11 +195,19 @@ def _same_fold_gate_for_market(
     except Exception as exc:
         estimator, production_X, market_X, reason = None, None, None, f"dataset della production non ricostruibile: {exc}"
     frame_for_columns = production_X if production_X is not None else X
+    if estimator is not None and derived_outcome_for(market, prod_feature_set):
+        # Il modello in uso e' un `Derived1x2Binary`: legge il target a tre classi dalla colonna `y_1x2` di X,
+        # che non e' tra le feature registrate (non e' una feature) ma serve in fit.
+        columns = [c for c in columns if c != LABEL_1X2_COLUMN] + [LABEL_1X2_COLUMN]
     if estimator is not None:
         missing = [c for c in columns if c not in frame_for_columns.columns]
         if missing:
             estimator, reason = None, f"la production usa feature assenti dal dataset attuale: {missing[:5]}"
-    gate_market = "dc_from_1x2" if feature_set == FEATURE_SET_DC_FROM_1X2 else market
+    gate_market = (
+        "dc_from_1x2"
+        if feature_set == FEATURE_SET_DC_FROM_1X2 or (market == "dc" and feature_set == FEATURE_SET_FROM_1X2_LOGIT)
+        else market
+    )
     return compare_on_same_folds(
         market=gate_market,
         X=X,
@@ -449,6 +464,7 @@ def _select_champion_via_model_search(
     random_search_iter: int = 10,
     derived_1x2_outcome: Optional[str] = None,
     include_stacking: bool = True,
+    market_logit_only: bool = False,
 ) -> ModelSearchResult:
     """Grid (o randomized) search su `_model_space` (logistic/random_forest/
     random_forest_smote) + ensemble (voting/stacking) sui 2 migliori
@@ -474,7 +490,12 @@ def _select_champion_via_model_search(
     restituisce la probabilita' binaria derivata (P(1)+P(X)). Lo stacking con
     `passthrough=True` riceverebbe `y_1x2` come feature (il target): con
     questo profilo e' escluso, e `include_stacking=False` lo esclude anche
-    altrove (default True: comportamento storico)."""
+    altrove (default True: comportamento storico).
+
+    `market_logit_only` (profilo `from_1x2_logit_v1`, richiede `derived_1x2_outcome`): lo spazio dei
+    modelli e' il solo `MarketLogit3` (logistica multinomiale sui logit delle probabilita' 1X2 di
+    mercato), senza griglie ne' ensemble: nessun iperparametro da cercare, ricetta misurata nel
+    banco di prova `esiti_tre_esiti_benchmark.py`."""
     scorer = make_scorer(f1_score, average="weighted", zero_division=0)
     model_results: dict[str, dict[str, Any]] = {}
     fitted_estimators: dict[str, Any] = {}
@@ -493,6 +514,16 @@ def _select_champion_via_model_search(
                 },
             )
             for name, (pipe, grid) in space.items()
+        }
+
+    if market_logit_only:
+        if not derived_1x2_outcome:
+            raise ValueError("market_logit_only richiede derived_1x2_outcome")
+        space = {
+            "market_logit": (
+                Derived1x2Binary(MarketLogit3(), label_column=LABEL_1X2_COLUMN, outcome=derived_1x2_outcome),
+                {},
+            )
         }
 
     for model_name, (pipeline, grid) in space.items():
@@ -655,8 +686,8 @@ def train_market(
     """`feature_set` (2026-12-07, agente calcio-integrazione): profilo di
     feature con cui il mercato e' addestrato, vedi
     `src/ml/serving/feature_profiles.py`. `None` = profilo di default del
-    mercato (goal_no_goal: dataset largo; dc:
-    derivata dalla 1X2; gli altri legacy, under_over_3_5 con xG vuoto solo su richiesta); `"legacy"` riesegue
+    mercato (goal_no_goal: dataset largo; h2h e dc, dal 2026-12-08: derivati da una logistica multinomiale
+    sui logit del 1X2 di mercato, `from_1x2_logit_v1`, `dc_from_1x2_v1` resta richiedibile; gli altri legacy, under_over_3_5 con xG vuoto solo su richiesta); `"legacy"` riesegue
     l'impostazione precedente (per confronto). Il profilo e' salvato nel
     registry (`extra["feature_set"]`) ed e' quello che il serving usa per
     ricostruire le feature del modello.
@@ -695,7 +726,7 @@ def train_market(
         from src.ml.markets.goal_model.training import train_goal_dist_market
 
         return train_goal_dist_market(market, seasons=seasons, save_model=save_model)
-    derived_outcome = "1x" if resolved_feature_set == FEATURE_SET_DC_FROM_1X2 else None
+    derived_outcome = derived_outcome_for(market, resolved_feature_set)
     clip = DEFAULT_PROBABILITY_CLIP if prob_clip is None else float(prob_clip)
     df = build_profile_dataset(service, market, seasons, resolved_feature_set)
 
@@ -784,6 +815,7 @@ def train_market(
         random_search_iter=random_search_iter,
         derived_1x2_outcome=derived_outcome,
         include_stacking=include_stacking,
+        market_logit_only=resolved_feature_set == FEATURE_SET_FROM_1X2_LOGIT,
     )
     model_results = search_result.model_results
     champion_name = search_result.champion_name
@@ -801,29 +833,37 @@ def train_market(
         "prob_clip": clip,
     }
 
-    try:
-        calibration_result = CalibrationService.calibrate_estimator(
-            estimator=champion,
-            X=X,
-            y=y,
-            cv_splits=cv_splits,
-            prob_clip=clip,
-        )
-        champion_estimator = calibration_result.calibrator
-        calibration_payload.update(
-            {
-                "enabled": True,
-                "method": calibration_result.method,
-                "sample_size": calibration_result.sample_size,
-                "positives": calibration_result.positives,
-                "negatives": calibration_result.negatives,
-                "pre_metrics": calibration_result.pre_metrics,
-                "post_metrics": calibration_result.post_metrics,
-                "post_metrics_clipped": calibration_result.post_metrics_clipped,
-            }
-        )
-    except Exception as calibration_exc:
-        calibration_payload.update({"error": str(calibration_exc)})
+    if resolved_feature_set == FEATURE_SET_FROM_1X2_LOGIT:
+        # `MarketLogit3` e' una logistica multinomiale: le sue probabilita' sono gia' calibrate per costruzione.
+        # Rifittarle con isotonica a cv=3 (fold non temporali) le peggiora (h2h, stesso confronto del 2026-12-08: log
+        # loss -0,0038 invece di -0,0049 ed ECE +0,007 invece di +0,002 contro il modello attuale): nessun calibratore,
+        # solo il limite [clip, 1-clip] come per gli altri mercati.
+        calibration_payload.update({"method": "nessuna", "reason": "logistica multinomiale gia' calibrata"})
+        champion_estimator = ClippedProbabilityCalibrator.from_fitted(champion, clip=clip) if clip > 0.0 else champion
+    else:
+        try:
+            calibration_result = CalibrationService.calibrate_estimator(
+                estimator=champion,
+                X=X,
+                y=y,
+                cv_splits=cv_splits,
+                prob_clip=clip,
+            )
+            champion_estimator = calibration_result.calibrator
+            calibration_payload.update(
+                {
+                    "enabled": True,
+                    "method": calibration_result.method,
+                    "sample_size": calibration_result.sample_size,
+                    "positives": calibration_result.positives,
+                    "negatives": calibration_result.negatives,
+                    "pre_metrics": calibration_result.pre_metrics,
+                    "post_metrics": calibration_result.post_metrics,
+                    "post_metrics_clipped": calibration_result.post_metrics_clipped,
+                }
+            )
+        except Exception as calibration_exc:
+            calibration_payload.update({"error": str(calibration_exc)})
 
     promotion_cv_mode = resolve_promotion_cv()
     same_fold_gate: Optional[dict[str, Any]] = None

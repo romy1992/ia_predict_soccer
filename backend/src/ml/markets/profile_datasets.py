@@ -23,6 +23,7 @@ from src.ml.markets.esiti_derivations import label_1x2
 from src.ml.markets.goal_no_goal_wide import build_wide_rows
 from src.ml.serving.feature_profiles import (
     FEATURE_SET_DC_FROM_1X2,
+    FEATURE_SET_FROM_1X2_LOGIT,
     FEATURE_SET_GG_WIDE,
     FEATURE_SET_GOAL_DIST,
     FEATURE_SET_LEGACY,
@@ -91,5 +92,17 @@ def build_profile_dataset(
 
     if feature_set == FEATURE_SET_DC_FROM_1X2:
         return build_1x2_rows(service._search_matches(seasons=seasons, status="FT"), service=service)
+
+    if feature_set == FEATURE_SET_FROM_1X2_LOGIT:
+        frame = build_1x2_rows(service._search_matches(seasons=seasons, status="FT"), service=service)
+        if frame.empty:
+            return frame
+        # Stesse righe e colonne del profilo dc; cambia solo il target binario del mercato.
+        if market == "h2h":
+            frame["y"] = (frame[LABEL_1X2_COLUMN] == 0).astype(int)
+        elif market != "dc":
+            raise ValueError(f"profilo {feature_set} non applicabile a {market}")
+        frame["market"] = market
+        return frame
 
     raise ValueError(f"feature_set non gestito: {feature_set}")

@@ -1,0 +1,174 @@
+{
+  "bucket": "/tmp/claude-0/s/667988851947/scratchpad/notte/bucket_esiti",
+  "h2h": {
+    "mercato": "h2h",
+    "righe": 16759,
+    "status": "trained",
+    "champion": "market_logit",
+    "profilo": "from_1x2_logit_v1",
+    "gate_passed": true,
+    "gate_motivi": [],
+    "delta_vs_attuale": {
+      "log_loss": -0.004899385245101029,
+      "brier": -0.0007047568720701392,
+      "ece": 0.002025490141713014
+    },
+    "candidato": {
+      "log_loss": 0.5970633510201134,
+      "brier": 0.2058608314411479,
+      "ece": 0.010058833945117654,
+      "auc": 0.7324413657323909,
+      "sample_size": 8393
+    },
+    "attuale": {
+      "log_loss": 0.6019627362652145,
+      "brier": 0.20656558831321803,
+      "ece": 0.00803334380340464,
+      "auc": 0.730996553497978,
+      "sample_size": 8393
+    },
+    "bookmaker": {
+      "log_loss": 0.5986126991457091,
+      "brier": 0.20635847108932856,
+      "ece": 0.024323966215990537,
+      "auc": 0.732497734295326,
+      "sample_size": 8393
+    },
+    "fold_migliori": "5/5"
+  },
+  "dc": {
+    "mercato": "dc",
+    "righe": 16759,
+    "status": "trained",
+    "champion": "market_logit",
+    "profilo": "from_1x2_logit_v1",
+    "gate_passed": true,
+    "gate_motivi": [],
+    "delta_vs_attuale": {
+      "log_loss": -0.0058946463332200105,
+      "brier": -0.0011154817174063025,
+      "ece": 0.0029073308849618465
+    },
+    "candidato": {
+      "log_loss": 0.5358353324391615,
+      "brier": 0.17943246155618064,
+      "ece": 0.013988267194409394,
+      "auc": 0.7372572429322661,
+      "sample_size": 8393
+    },
+    "attuale": {
+      "log_loss": 0.5417299787723815,
+      "brier": 0.18054794327358695,
+      "ece": 0.011080936309447547,
+      "auc": 0.732579075474694,
+      "sample_size": 8393
+    },
+    "bookmaker": {
+      "log_loss": 0.5370474864594283,
+      "brier": 0.1798219076350582,
+      "ece": 0.020488890572762992,
+      "auc": 0.7376383582128552,
+      "sample_size": 8393
+    },
+    "fold_migliori": "5/5"
+  },
+  "1x2": {
+    "righe": 16759,
+    "status": "trained",
+    "champion": "market_logit",
+    "metriche": {
+      "log_loss": 0.964343607656325,
+      "brier": 0.5734662825137498,
+      "ece": 0.012846840826646973,
+      "sample_size": 8375,
+      "classes": [
+        "HOME",
+        "DRAW",
+        "AWAY"
+      ],
+      "auc_ovr_macro": 0.6851459756143544
+    },
+    "classification": {
+      "status": "ok",
+      "sample_size": 8375,
+      "labels": [
+        "HOME",
+        "DRAW",
+        "AWAY"
+      ],
+      "accuracy": 0.538865671641791,
+      "majority_accuracy": 0.43665671641791043,
+      "confusion_matrix": {
+        "labels": [
+          "HOME",
+          "DRAW",
+          "AWAY"
+        ],
+        "matrix": [
+          [
+            3004,
+            36,
+            617
+          ],
+          [
+            1382,
+            33,
+            748
+          ],
+          [
+            1060,
+            19,
+            1476
+          ]
+        ]
+      },
+      "per_class": {
+        "HOME": {
+          "precision": 0.5515975027543151,
+          "recall": 0.821438337435056,
+          "f1": 0.6600021970778864,
+          "support": 3657
+        },
+        "DRAW": {
+          "precision": 0.375,
+          "recall": 0.015256588072122053,
+          "f1": 0.029320302087960905,
+          "support": 2163
+        },
+        "AWAY": {
+          "precision": 0.5195353748680043,
+          "recall": 0.5776908023483366,
+          "f1": 0.5470719051148999,
+          "support": 2555
+        }
+      },
+      "macro": {
+        "precision": 0.4820442925407731,
+        "recall": 0.47146190928517157,
+        "f1": 0.4121314680935824,
+        "support": 8375
+      },
+      "weighted": {
+        "precision": 0.49620656123704854,
+        "recall": 0.538865671641791,
+        "f1": 0.46266466456103394,
+        "support": 8375
+      }
+    },
+    "run": "1x2_20261208T224632401699Z"
+  },
+  "chiavi_bucket": [
+    "best_models/1x2_champion.pkl",
+    "best_models/dc/dc_attuale_ricostruito.pkl",
+    "best_models/dc/dc_champion.pkl",
+    "best_models/h2h/h2h_attuale_ricostruito.pkl",
+    "best_models/h2h/h2h_champion.pkl",
+    "best_models/registry/promotions/promotion_dc_20261208T224346676211Z_20261208T224346680233Z.json",
+    "best_models/registry/promotions/promotion_h2h_20261208T224336876358Z_20261208T224336879317Z.json",
+    "best_models/registry/runs/1x2_20261208T224632401699Z.json",
+    "best_models/registry/runs/dc_20261208T224346676211Z.json",
+    "best_models/registry/runs/dc_20261208T224620457954Z.json",
+    "best_models/registry/runs/h2h_20261208T224336876358Z.json",
+    "best_models/registry/runs/h2h_20261208T224505460841Z.json"
+  ]
+}

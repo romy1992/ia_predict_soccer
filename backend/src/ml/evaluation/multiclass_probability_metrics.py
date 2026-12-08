@@ -191,3 +191,15 @@ def multiclass_champion_score(metrics: dict[str, Any], f1_weighted: float) -> fl
         + (0.20 * (1.0 - min(1.0, brier / 2.0)))
         + (0.15 * (1.0 - min(1.0, ece)))
     )
+
+
+def ranked_probability_score(y_true_idx: np.ndarray, probabilities: np.ndarray) -> float:
+    """RPS medio per esiti ORDINATI (qui casa < pareggio < trasferta): somma
+    dei quadrati delle differenze tra cumulate previste e osservate (escluso
+    l'ultimo punto, sempre 1), divisa per (classi - 1). 0 = perfetto; penalizza
+    meno un errore tra esiti vicini (casa/pareggio) che tra estremi."""
+    p = np.asarray(probabilities, dtype=float)
+    y = np.asarray(y_true_idx, dtype=int)
+    onehot = np.eye(p.shape[1])[y]
+    cum_diff = np.cumsum(p, axis=1) - np.cumsum(onehot, axis=1)
+    return float(np.mean((cum_diff[:, :-1] ** 2).sum(axis=1) / (p.shape[1] - 1)))

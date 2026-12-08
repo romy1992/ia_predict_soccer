@@ -21,7 +21,13 @@ Profili:
                       notte-gol, 2026-12-08): due Poisson (casa, trasferta) con
                       correzione Dixon-Coles, una matrice dei punteggi, ogni mercato
                       e' una somma di celle. Feature: solo quote (U/O 2,5 e 1X2), vedi
-                      `src/ml/markets/goal_model`.
+                      `src/ml/markets/goal_model`. Opt-in (default da decidere).
+- `from_1x2_logit_v1` (2026-12-08) h2h (P(1)) e dc (P(1)+P(X)) derivati da UNA
+                      regressione logistica multinomiale sui soli logit delle
+                      probabilita' 1X2 senza margine (`MarketLogit3`); stesse righe
+                      e stesse colonne di `dc_from_1x2_v1`. Opt-in dal 2026-12-08 (default da decidere):
+                      sugli stessi fold batte il modello in uso (h2h -0,0049 log loss, dc -0,0059,
+                      5/5 fold, ECE entro il rumore) e il bookmaker senza margine.
 
 Modulo puro (nessun accesso a DB/bucket): riceve righe e frame.
 """
@@ -38,6 +44,7 @@ FEATURE_SET_XG_NAN = "xg_nan_v1"
 FEATURE_SET_GG_WIDE = "gg_wide_v1"
 FEATURE_SET_DC_FROM_1X2 = "dc_from_1x2_v1"
 FEATURE_SET_GOAL_DIST = "goal_dist_v1"
+FEATURE_SET_FROM_1X2_LOGIT = "from_1x2_logit_v1"
 
 KNOWN_FEATURE_SETS = (
     FEATURE_SET_LEGACY,
@@ -45,6 +52,7 @@ KNOWN_FEATURE_SETS = (
     FEATURE_SET_GG_WIDE,
     FEATURE_SET_DC_FROM_1X2,
     FEATURE_SET_GOAL_DIST,
+    FEATURE_SET_FROM_1X2_LOGIT,
 )
 
 # Mercati servibili dal modello sui gol (`goal_dist_v1`).
@@ -54,12 +62,7 @@ GOAL_DIST_SOURCE_MARKET = "goal_model"
 
 # Profilo con cui un training NUOVO addestra il mercato (gli altri restano legacy).
 DEFAULT_FEATURE_SET_BY_MARKET: dict[str, str] = {
-    # Goal/No Goal e linee U/O dal modello sui gol (2026-12-08, notte-gol): le tre linee insieme, cosi'
-    # P(>1,5) >= P(>2,5) >= P(>3,5) vale per costruzione (stessa matrice dei punteggi).
-    "goal_no_goal": FEATURE_SET_GOAL_DIST,
-    "under_over_1_5": FEATURE_SET_GOAL_DIST,
-    "under_over_2_5": FEATURE_SET_GOAL_DIST,
-    "under_over_3_5": FEATURE_SET_GOAL_DIST,
+    "goal_no_goal": FEATURE_SET_GG_WIDE,
     "dc": FEATURE_SET_DC_FROM_1X2,
 }
 
@@ -68,7 +71,22 @@ DEFAULT_FEATURE_SET_BY_MARKET: dict[str, str] = {
 # identica: +0.0015 log loss, 1/5 fold): resta disponibile ma il nightly non lo usa.
 OPT_IN_FEATURE_SET_BY_MARKET: dict[str, str] = {
     "under_over_3_5": FEATURE_SET_XG_NAN,
-    "goal_no_goal": FEATURE_SET_GG_WIDE,  # profilo del modello in produzione prima di goal_dist_v1
+}
+
+# Profili aggiuntivi opt-in per mercato (notte 2026-12-08): passano il controllo sugli stessi
+# fold ma NON sono default finche' l'utente non decide, perche' il retrain notturno su Railway
+# promuoverebbe da solo. Per renderli default: spostarli in DEFAULT_FEATURE_SET_BY_MARKET.
+EXTRA_OPT_IN_FEATURE_SETS: dict[str, tuple[str, ...]] = {
+    "dc": (FEATURE_SET_FROM_1X2_LOGIT,),
+    "h2h": (FEATURE_SET_FROM_1X2_LOGIT,),
+    **{m: (FEATURE_SET_GOAL_DIST,) for m in GOAL_DIST_MARKETS},
+}
+
+# Esito binario che ogni profilo derivato dalla 1X2 prende dal modello a tre classi.
+DERIVED_OUTCOME_BY_MARKET_AND_FEATURE_SET: dict[tuple[str, str], str] = {
+    ("dc", FEATURE_SET_DC_FROM_1X2): "1x",
+    ("dc", FEATURE_SET_FROM_1X2_LOGIT): "1x",
+    ("h2h", FEATURE_SET_FROM_1X2_LOGIT): "home",
 }
 
 # Mercato le cui quote costruiscono la riga di feature, per profilo.
@@ -76,6 +94,8 @@ _SOURCE_MARKET: dict[tuple[str, str], str] = {
     ("goal_no_goal", FEATURE_SET_GG_WIDE): "under_over_2_5",
     ("dc", FEATURE_SET_DC_FROM_1X2): "h2h",
     **{(m, FEATURE_SET_GOAL_DIST): GOAL_DIST_SOURCE_MARKET for m in GOAL_DIST_MARKETS},
+    ("dc", FEATURE_SET_FROM_1X2_LOGIT): "h2h",
+    ("h2h", FEATURE_SET_FROM_1X2_LOGIT): "h2h",
 }
 
 # Colonna col target a tre classi (0 casa, 1 pareggio, 2 trasferta) del profilo dc.
@@ -88,15 +108,19 @@ def default_feature_set(market: str) -> str:
     return DEFAULT_FEATURE_SET_BY_MARKET.get(market, FEATURE_SET_LEGACY)
 
 
+def derived_outcome(market: str, feature_set: str) -> Optional[str]:
+    """Esito derivato dalla 1X2 ("home", "1x") per i profili che addestrano un modello a tre classi."""
+    return DERIVED_OUTCOME_BY_MARKET_AND_FEATURE_SET.get((market, feature_set))
+
+
 def resolve_feature_set(market: str, requested: Optional[str] = None) -> str:
     """`requested` esplicito (anche `legacy`) > profilo di default del mercato.
     Un profilo sconosciuto o non applicabile al mercato fallisce subito."""
     value = (requested or default_feature_set(market)).strip().lower()
     if value not in KNOWN_FEATURE_SETS:
         raise ValueError(f"feature_set non valido: {requested!r}. Ammessi: {', '.join(KNOWN_FEATURE_SETS)}")
-    allowed = {DEFAULT_FEATURE_SET_BY_MARKET.get(market), OPT_IN_FEATURE_SET_BY_MARKET.get(market)}
-    if market in GOAL_DIST_MARKETS:
-        allowed.add(FEATURE_SET_GOAL_DIST)
+    allowed = {DEFAULT_FEATURE_SET_BY_MARKET.get(market), OPT_IN_FEATURE_SET_BY_MARKET.get(market),
+               *EXTRA_OPT_IN_FEATURE_SETS.get(market, ())}
     if value != FEATURE_SET_LEGACY and value not in allowed:
         raise ValueError(f"feature_set {value!r} non applicabile al mercato {market!r}")
     return value

@@ -17,6 +17,7 @@ from sqlalchemy.exc import OperationalError, ProgrammingError
 from sqlalchemy.orm import load_only, noload, selectinload
 
 from src.ml.baselines.bookmaker_baseline import build_fixture_baseline, get_market_outcome_baseline
+from src.ml.markets.esiti_derivations import derived_markets_from_probabilities
 from src.ml.markets.market_1x2 import Market1x2Expert, build_1x2_prediction_frame
 from src.ml.markets.totals.totals_market import enforce_monotonic_over_probabilities
 from src.ml.serving.prediction_snapshot_service import PredictionSnapshotService
@@ -1684,6 +1685,10 @@ class DashboardService:
             "probabilities": {str(key).upper(): float(value) for key, value in probabilities.items()},
             "model_name": "market_1x2",
             "run_id": expert.run_id,
+            # Doppia chance 1X/X2/12 e Draw No Bet dalle STESSE tre probabilita' (coerenti per costruzione).
+            "derived": derived_markets_from_probabilities(
+                probabilities.get("HOME"), probabilities.get("DRAW"), probabilities.get("AWAY")
+            ),
         }
 
     @staticmethod
