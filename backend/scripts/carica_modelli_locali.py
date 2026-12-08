@@ -31,6 +31,12 @@ REASON = ("Modelli addestrati in locale (DB del 7/12, codice main 2efcd3b) con l
           "dell'utente.")
 
 
+def _local(key: str) -> Path:
+    """File locale della chiave `best_models/...`: la cartella si chiama `file/` perche' `.dockerignore` esclude
+    ogni cartella `best_models` dall'immagine."""
+    return BASE / "file" / key.removeprefix("best_models/")
+
+
 def _sha(data: bytes) -> str:
     return hashlib.sha256(data).hexdigest()
 
@@ -47,7 +53,7 @@ def _manifest() -> list[tuple[str, str]]:
 
 def _check_local(rows: list[tuple[str, str]]) -> None:
     for digest, key in rows:
-        if _sha((BASE / key).read_bytes()) != digest:
+        if _sha(_local(key).read_bytes()) != digest:
             raise SystemExit(f"hash locale errato: {key}")
 
 
@@ -69,7 +75,7 @@ def upload(rows: list[tuple[str, str]], *, write: bool) -> None:
     for digest, key in rows:
         if states[key] == "uguale":
             continue
-        data = (BASE / key).read_bytes()
+        data = _local(key).read_bytes()
         bucket_store.put_bytes(key, data, "application/json" if key.endswith(".json") else "application/octet-stream")
         if _sha(bucket_store.get_bytes(key)) != digest:
             raise SystemExit(f"verifica dopo il caricamento fallita: {key}")
@@ -92,7 +98,7 @@ def promote(rows: list[tuple[str, str]]) -> list[dict]:
         if "/runs/" not in key:
             continue
         reg = regs[key.split("/")[1]]
-        run = json.loads((BASE / key).read_text())
+        run = json.loads(_local(key).read_text())
         run_id, market = run["run_id"], run["market"]
         if reg.get_run(run_id) is None:
             raise SystemExit(f"run non visibile nel registry dopo il caricamento: {run_id}")
