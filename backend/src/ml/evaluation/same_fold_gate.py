@@ -32,6 +32,11 @@ MARKET_FAIR_PROB_COLUMN: dict[str, str] = {
     "under_over_2_5": "prob_norm_over_2_5",
     "under_over_3_5": "prob_norm_over_3_5",
     "under_over_4_5": "prob_norm_over_4_5",
+    # profilo corners_dist_v1: media fra bookmaker sports-api puliti, margine proporzionale tolto
+    "corners_line_8_5": "prob_norm_corners_over_8_5",
+    "corners_line_9_5": "prob_norm_corners_over_9_5",
+    "corners_line_10_5": "prob_norm_corners_over_10_5",
+    "corners_line_11_5": "prob_norm_corners_over_11_5",
 }
 
 # Mercati derivati dalla 1X2 del mercato (stesse colonne `prob_norm_*` della h2h):

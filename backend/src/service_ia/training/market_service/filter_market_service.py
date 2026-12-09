@@ -6,7 +6,7 @@ from typing import Optional
 import numpy as np
 import pandas as pd
 
-from src.ml.serving.feature_profiles import GOAL_DIST_SOURCE_MARKET
+from src.ml.serving.feature_profiles import CORNERS_DIST_SOURCE_MARKET, GOAL_DIST_SOURCE_MARKET
 from src.repository.match_repository import MatchRepository
 from src.service_ia.utility.utils import convert_orm_match_to_dict
 
@@ -68,13 +68,18 @@ class FilterMarketService:
         key = re.sub(r"[^a-z0-9]+", "_", key)
         return key.strip("_")
 
-    def _search_matches(self, seasons: Optional[list[int]] = None, status: str = "FT") -> list[dict]:
+    def _search_matches(
+        self, seasons: Optional[list[int]] = None, status: str = "FT", require_mean_statistics: bool = True
+    ) -> list[dict]:
+        """`require_mean_statistics=False`: anche le partite senza medie stagionali (il profilo
+        `corners_dist_v1` non le usa: la forma viene dallo storico corner)."""
         filters = {
-            "mean_statistics": "not None",
             "odds": "not None",
             "statistics": "not None",
             "status": [status],
         }
+        if require_mean_statistics:
+            filters = {"mean_statistics": "not None", **filters}
         if seasons:
             filters["season"] = seasons
 
@@ -613,6 +618,12 @@ class FilterMarketService:
                 from src.ml.markets.goal_model.dataset import goal_dist_prediction_row
 
                 row = goal_dist_prediction_row(match_dict, self)
+            elif market == CORNERS_DIST_SOURCE_MARKET:
+                # profilo `corners_dist_v1`: forma/rating dallo storico corner (cache di modulo, una query per
+                # finestra di cache, come l'indice arbitri), quote gol e quote corner sports-api
+                from src.ml.markets.corner_model.dataset import corner_dist_prediction_row
+
+                row = corner_dist_prediction_row(match_dict, self)
             elif market in self.SUPPORTED_MARKETS:
                 row = self._build_row(match=match_dict, market=market, with_target=False)
             else:
@@ -639,7 +650,9 @@ class FilterMarketService:
         return self.build_prediction_frames_from_match(match_dict, markets)
 
     def build_prediction_frame(self, market: str, fixture_id: int) -> Optional[pd.DataFrame]:
-        if market not in self.SUPPORTED_MARKETS and market not in self.LINE_MARKETS and market != GOAL_DIST_SOURCE_MARKET:
+        if market not in self.SUPPORTED_MARKETS and market not in self.LINE_MARKETS and market not in (
+            GOAL_DIST_SOURCE_MARKET, CORNERS_DIST_SOURCE_MARKET
+        ):
             raise ValueError(f"Mercato non supportato: {market}")
         return self.build_prediction_frames(fixture_id=fixture_id, markets=[market]).get(market)
 

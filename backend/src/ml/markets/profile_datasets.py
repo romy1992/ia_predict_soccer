@@ -22,6 +22,8 @@ import pandas as pd
 from src.ml.markets.esiti_derivations import label_1x2
 from src.ml.markets.goal_no_goal_wide import build_wide_rows
 from src.ml.serving.feature_profiles import (
+    CORNERS_DIST_MARKETS,
+    FEATURE_SET_CORNERS_DIST,
     FEATURE_SET_DC_FROM_1X2,
     FEATURE_SET_FROM_1X2_LOGIT,
     FEATURE_SET_GG_WIDE,
@@ -89,6 +91,16 @@ def build_profile_dataset(
         from src.ml.markets.goal_model.dataset import build_goal_dist_dataset
 
         return build_goal_dist_dataset(service._search_matches(seasons=seasons, status="FT"), service=service)
+
+    if feature_set == FEATURE_SET_CORNERS_DIST:
+        if market not in CORNERS_DIST_MARKETS:
+            raise ValueError(f"profilo {feature_set} non applicabile a {market}")
+        from src.ml.markets.corner_model.dataset import build_corner_dist_dataset
+
+        # Una riga per partita finita con corner noti (anche senza quote corner: servono allo stadio 1);
+        # le medie stagionali non servono, quindi non si scartano le partite che non le hanno.
+        matches = service._search_matches(seasons=seasons, status="FT", require_mean_statistics=False)
+        return build_corner_dist_dataset(matches, service=service)
 
     if feature_set == FEATURE_SET_DC_FROM_1X2:
         return build_1x2_rows(service._search_matches(seasons=seasons, status="FT"), service=service)

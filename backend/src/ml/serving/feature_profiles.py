@@ -28,6 +28,11 @@ Profili:
                       e stesse colonne di `dc_from_1x2_v1`. DEFAULT di h2h e dc dal 2026-12-09:
                       sugli stessi fold batte il modello in uso (h2h -0,0049 log loss, dc -0,0059,
                       5/5 fold, ECE entro il rumore) e il bookmaker senza margine.
+- `corners_dist_v1`   (2026-12-09) Corner Over/Under 8,5/9,5/10,5/11,5 da una distribuzione
+                      congiunta dei corner (casa, trasferta): GLM di Poisson a due stadi
+                      (forma corner + rating online + gol attesi delle quote gol, poi le quote
+                      corner sports-api), margini Binomiale Negativa, copula di Frank; ogni
+                      mercato e' una somma di celle. Vedi `src/ml/markets/corner_model`.
 
 Modulo puro (nessun accesso a DB/bucket): riceve righe e frame.
 """
@@ -45,6 +50,7 @@ FEATURE_SET_GG_WIDE = "gg_wide_v1"
 FEATURE_SET_DC_FROM_1X2 = "dc_from_1x2_v1"
 FEATURE_SET_GOAL_DIST = "goal_dist_v1"
 FEATURE_SET_FROM_1X2_LOGIT = "from_1x2_logit_v1"
+FEATURE_SET_CORNERS_DIST = "corners_dist_v1"
 
 KNOWN_FEATURE_SETS = (
     FEATURE_SET_LEGACY,
@@ -53,12 +59,18 @@ KNOWN_FEATURE_SETS = (
     FEATURE_SET_DC_FROM_1X2,
     FEATURE_SET_GOAL_DIST,
     FEATURE_SET_FROM_1X2_LOGIT,
+    FEATURE_SET_CORNERS_DIST,
 )
 
 # Mercati servibili dal modello sui gol (`goal_dist_v1`).
 GOAL_DIST_MARKETS = ("goal_no_goal", "under_over_1_5", "under_over_2_5", "under_over_3_5")
 # "Mercato" fittizio da cui si costruisce la riga di feature del profilo (U/O 2,5 + 1X2).
 GOAL_DIST_SOURCE_MARKET = "goal_model"
+
+# Mercati serviti dal modello corner a distribuzione (`corners_dist_v1`) e "mercato" fittizio della
+# loro riga di feature (una sola riga per partita, condivisa dalle quattro linee).
+CORNERS_DIST_MARKETS = ("corners_line_8_5", "corners_line_9_5", "corners_line_10_5", "corners_line_11_5")
+CORNERS_DIST_SOURCE_MARKET = "corner_model"
 
 # Profilo con cui un training NUOVO addestra il mercato (gli altri restano legacy).
 DEFAULT_FEATURE_SET_BY_MARKET: dict[str, str] = {
@@ -77,6 +89,8 @@ DEFAULT_FEATURE_SET_BY_MARKET: dict[str, str] = {
 # identica: +0.0015 log loss, 1/5 fold): resta disponibile ma il nightly non lo usa.
 OPT_IN_FEATURE_SET_BY_MARKET: dict[str, str] = {
     "under_over_3_5": FEATURE_SET_XG_NAN,
+    # corner: profilo nuovo richiedibile; diventa di default solo se batte il modello in uso sugli stessi fold
+    **{m: FEATURE_SET_CORNERS_DIST for m in CORNERS_DIST_MARKETS},
 }
 
 # Profili precedenti ancora richiedibili (confronto, rollback di un training); `legacy` lo e' sempre.
@@ -97,6 +111,7 @@ _SOURCE_MARKET: dict[tuple[str, str], str] = {
     ("goal_no_goal", FEATURE_SET_GG_WIDE): "under_over_2_5",
     ("dc", FEATURE_SET_DC_FROM_1X2): "h2h",
     **{(m, FEATURE_SET_GOAL_DIST): GOAL_DIST_SOURCE_MARKET for m in GOAL_DIST_MARKETS},
+    **{(m, FEATURE_SET_CORNERS_DIST): CORNERS_DIST_SOURCE_MARKET for m in CORNERS_DIST_MARKETS},
     ("dc", FEATURE_SET_FROM_1X2_LOGIT): "h2h",
     ("h2h", FEATURE_SET_FROM_1X2_LOGIT): "h2h",
 }

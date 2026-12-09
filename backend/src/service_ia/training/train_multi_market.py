@@ -36,6 +36,7 @@ from src.ml.markets.esiti_derivations import Derived1x2Binary
 from src.ml.markets.profile_datasets import build_profile_dataset
 from src.ml.markets.tre_esiti_models import MarketLogit3
 from src.ml.serving.feature_profiles import (
+    FEATURE_SET_CORNERS_DIST,
     FEATURE_SET_DC_FROM_1X2,
     FEATURE_SET_FROM_1X2_LOGIT,
     FEATURE_SET_GG_WIDE,
@@ -726,6 +727,11 @@ def train_market(
         from src.ml.markets.goal_model.training import train_goal_dist_market
 
         return train_goal_dist_market(market, seasons=seasons, save_model=save_model)
+    if resolved_feature_set == FEATURE_SET_CORNERS_DIST:
+        # Modello corner a distribuzione (NB + copula di Frank): come goal_dist, niente ricerca ne' calibrazione.
+        from src.ml.markets.corner_model.training import train_corners_dist_market
+
+        return train_corners_dist_market(market, seasons=seasons, save_model=save_model)
     derived_outcome = derived_outcome_for(market, resolved_feature_set)
     clip = DEFAULT_PROBABILITY_CLIP if prob_clip is None else float(prob_clip)
     df = build_profile_dataset(service, market, seasons, resolved_feature_set)
