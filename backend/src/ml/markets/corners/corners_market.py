@@ -104,6 +104,35 @@ def _corner_dedicated_features(match: dict[str, Any]) -> dict[str, float]:
 # reali, coprono ~60% delle righe e sporcano odds_mean/overround aggregati.
 CONTAMINATED_BOOKMAKERS = frozenset({"BetMGM", "BetRivers", "Bovada"})
 
+# Fonte odds-api (chiavi `corner_Over_9.5_Pinnacle`, 05/2023-08/2025),
+# verificato 2026-12-09 su 6.411 partite: TUTTI i bookmaker, Pinnacle
+# compreso, hanno un solo valore per linea del tempo pieno (placeholder), e
+# nello stesso bucket finiscono linee che non sono il totale del tempo pieno
+# (William Hill 1.5/2.5, DraftKings 2.0-2.75). Si scarta l'intera fonte: le
+# quote corner reali sono solo quelle di sports-api (`over 9.5_Bwin`, da
+# 08/2025). Le partite che avevano solo quote odds-api escono dal training.
+ODDS_API_CORNER_KEY_PREFIX = "corner_"
+
+
+def _without_odds_api_corner_odds(match: dict[str, Any], odds_market: str) -> dict[str, Any]:
+    """Copia di `match` senza le chiavi corner della fonte odds-api (il
+    `match` originale non viene modificato)."""
+    if odds_market != "corners":
+        return match
+    odds_list = match.get("odds") or []
+    if not odds_list or not isinstance(odds_list[0], dict):
+        return match
+    market_odds = odds_list[0].get(odds_market)
+    if not isinstance(market_odds, dict):
+        return match
+    cleaned = {
+        key: value for key, value in market_odds.items()
+        if not str(key).startswith(ODDS_API_CORNER_KEY_PREFIX)
+    }
+    if len(cleaned) == len(market_odds):
+        return match
+    return {**match, "odds": [{**odds_list[0], odds_market: cleaned}, *odds_list[1:]]}
+
 
 def _line_specific_odds_features(match: dict[str, Any], odds_market: str, lines: tuple[float, ...]) -> dict[str, Any]:
     """Feature quote SEPARATE per linea (2026-09-12 - vedi
@@ -149,6 +178,7 @@ def build_corners_prediction_row(
     `FilterMarketService.build_prediction_frames_from_match` per gli altri
     mercati. Ritorna `None` quando mancano le quote 'corners' (stesso
     requisito minimo del training)."""
+    match = _without_odds_api_corner_odds(match, odds_market)
     service = FilterMarketService()
     row = service._build_row(match=match, market=odds_market, with_target=False)
     if not row:
