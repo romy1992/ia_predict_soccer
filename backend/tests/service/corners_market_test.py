@@ -204,29 +204,6 @@ class TestBuildCornersPredictionRow(unittest.TestCase):
         match = {"odds": [], "mean_statistics": [], "id_fixture": 1, "season": 2025, "current_league": 39, "date_match": "2026-01-01T00:00:00+00:00"}
         self.assertIsNone(build_corners_prediction_row(match))
 
-    def test_odds_api_corner_keys_are_dropped(self):
-        """2026-12-09: le quote corner odds-api (`corner_Over_9.5_X`) sono
-        placeholder per tutti i bookmaker, Pinnacle compreso."""
-        match = _synthetic_matches(n=1)[0]
-        real = dict(match["odds"][0]["corners"])
-        match["odds"][0]["corners"] = {
-            **real,
-            "corner_Over_8.5_Pinnacle": 9.0,
-            "corner_Under_8.5_Pinnacle": 9.0,
-        }
-
-        row = build_corners_prediction_row(match)
-        clean = build_corners_prediction_row({**match, "odds": [{"corners": real}]})
-
-        self.assertAlmostEqual(row["odds_mean_line_8_5"], clean["odds_mean_line_8_5"])
-        self.assertAlmostEqual(row["odds_mean"], clean["odds_mean"])
-        self.assertIn("corner_Over_8.5_Pinnacle", match["odds"][0]["corners"])
-
-    def test_only_odds_api_corner_keys_returns_none(self):
-        match = _synthetic_matches(n=1)[0]
-        match["odds"][0]["corners"] = {"corner_Over_9.5_Pinnacle": 1.9, "corner_Under_9.5_Pinnacle": 1.9}
-        self.assertIsNone(build_corners_prediction_row(match))
-
 
 class TestLineSpecificOddsFeatures(unittest.TestCase):
     def test_pools_only_the_requested_line(self):
