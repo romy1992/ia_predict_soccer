@@ -146,6 +146,10 @@ def predict_upcoming(session: Session, bundle: dict, *, leagues: Iterable[int] =
     frame = frame[frame["fixture_id"].isin(ready_ids)].copy()
     if frame.empty:
         return {"fixtures": len(ids), "predicted": 0, "skipped_same_lineup": 0, "no_lineup": len(ids)}
+    if model_store.bundle_uses_market(bundle):
+        from src.data.player.market_features import add_market_features, fixture_market_lambdas
+
+        frame = add_market_features(frame, fixture_market_lambdas(session, ready_ids))
     frame["probability"] = model_store.predict_proba(bundle, frame)
 
     names = lineups.set_index(["fixture_id", "player_id"])[["player_name", "team_name"]]
@@ -180,8 +184,13 @@ def dataset_for_training(session: Session, *, leagues: Iterable[int] = SCORER_HI
     from src.data.player.scoring_dataset import build_from_session
 
     year = datetime.now(timezone.utc).year
-    return build_from_session(session, list(leagues), list(range(year - HISTORY_SEASONS_BACK, year + 1)),
-                              finished_statuses, with_extra=model_store.feature_set_name() == "v3")
+    dataset = build_from_session(session, list(leagues), list(range(year - HISTORY_SEASONS_BACK, year + 1)),
+                                 finished_statuses, with_extra=model_store.feature_set_name() == "v3")
+    if model_store.market_features_enabled() and not dataset.empty:
+        from src.data.player.market_features import add_market_features, fixture_market_lambdas
+
+        dataset = add_market_features(dataset, fixture_market_lambdas(session, dataset["fixture_id"].unique()))
+    return dataset
 
 
 def settle_predictions(session: Session, finished_statuses: Iterable[str] = ("FT", "AET", "PEN", "ABD")) -> dict:

@@ -163,6 +163,10 @@ def _market_batch(session: Session, model, bundle: dict, build, items: list[dict
         all_lineups = pd.concat([lineups, upcoming_lineup], ignore_index=True)
         frame_all = build(all_matches, all_lineups, events, *extra_frame(ids), upcoming_fixture_ids=ids,
                           **build_kwargs())
+        if model is PlayerScorerPrediction and scorer_store.bundle_uses_market(bundle):
+            from src.data.player.market_features import add_market_features, fixture_market_lambdas
+
+            frame_all = add_market_features(frame_all, fixture_market_lambdas(session, ids))
         for item in wave:
             fixture_id = item["fixture_id"]
             frame = frame_all[frame_all["fixture_id"] == fixture_id].copy()

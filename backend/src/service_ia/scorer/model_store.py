@@ -30,6 +30,7 @@ from src.data.player.scoring_dataset import (
     FEATURE_COLUMNS, FEATURE_COLUMNS_V2, FEATURE_COLUMNS_V3, STATS_FEATURES, TARGET,
 )
 from src.data.player.extra_features import SCORER_EXTRA_FEATURES
+from src.data.player.market_features import MARKET_FEATURES
 from src.ml.evaluation.classification_report import compute_compact_classification_summary
 from src.ml.evaluation.probability_metrics import compute_probability_metrics
 from src.ml.registry.promotion_policy import DEFAULT_PROMOTION_POLICY
@@ -87,11 +88,19 @@ def _estimator(family: str = "voting"):
     return VotingClassifier([("logreg", _logreg()), ("hgb", _hgb()), ("rf", _rf())], voting="soft")
 
 
+def market_features_enabled() -> bool:
+    """`SCORER_MARKET_FEATURES=1` (solo con v3): aggiunge i gol attesi dalle quote (`market_features.py`).
+    Variabile separata da `PLAYER_FEATURE_SET`, che legge anche il modello cartellini giocatori."""
+    return feature_set_name() == "v3" and os.getenv("SCORER_MARKET_FEATURES", "").strip().lower() in ("1", "true", "yes")
+
+
 def active_columns() -> list[str]:
     """Colonne usate per ADDESTRARE. Default v1; `PLAYER_FEATURE_SET=v2` aggiunge le statistiche per giocatore,
-    `v3` anche minuti/forma/avversario (serve il dataset costruito con `with_extra=True`)."""
-    return list({"v2": FEATURE_COLUMNS_V2, "v3": FEATURE_COLUMNS_V3}.get(
+    `v3` anche minuti/forma/avversario (serve il dataset costruito con `with_extra=True`), piu' i gol attesi
+    dalle quote con `SCORER_MARKET_FEATURES=1`."""
+    columns = list({"v2": FEATURE_COLUMNS_V2, "v3": FEATURE_COLUMNS_V3}.get(
         os.getenv("PLAYER_FEATURE_SET", "v1").lower(), FEATURE_COLUMNS))
+    return columns + MARKET_FEATURES if market_features_enabled() else columns
 
 
 def feature_set_name() -> str:
@@ -104,6 +113,21 @@ def bundle_uses_extra(bundle: dict[str, Any]) -> bool:
 
 def bundle_uses_stats(bundle: dict[str, Any]) -> bool:
     return any(c in STATS_FEATURES for c in bundle.get("feature_columns", []))
+
+
+def bundle_uses_market(bundle: dict[str, Any]) -> bool:
+    return any(c in MARKET_FEATURES for c in bundle.get("feature_columns", []))
+
+
+def _without_market(columns: list[str]) -> list[str]:
+    return [c for c in columns if c not in MARKET_FEATURES]
+
+
+def _no_market_rows(frame: pd.DataFrame) -> np.ndarray:
+    """Righe senza quote: lì si usa il modello di riserva (senza le colonne delle quote)."""
+    if "mkt_known" not in frame.columns:
+        return np.ones(len(frame), dtype=bool)
+    return frame["mkt_known"].fillna(0).to_numpy() != 1
 
 
 def _matrix(df: pd.DataFrame, medians: pd.Series, columns: Optional[list[str]] = None) -> np.ndarray:
@@ -119,8 +143,11 @@ def train_bundle(dataset: pd.DataFrame, family: str = "voting", columns: Optiona
     columns = columns or active_columns()
     medians = dataset[columns].replace([np.inf, -np.inf], np.nan).median()
     model = _estimator(family).fit(_matrix(dataset, medians, columns), dataset[TARGET].to_numpy())
+    # Con le quote: modello di riserva senza quelle colonne, usato dove le quote mancano.
+    fallback = train_bundle(dataset, family, _without_market(columns)) if any(c in MARKET_FEATURES for c in columns) else None
     return {
         "model": model,
+        "fallback": fallback,
         "medians": medians,
         "feature_columns": list(columns),
         "sklearn_version": sklearn.__version__,
@@ -134,11 +161,23 @@ def train_bundle(dataset: pd.DataFrame, family: str = "voting", columns: Optiona
     }
 
 
+KNOWN_COLUMNS = frozenset(FEATURE_COLUMNS_V3) | frozenset(MARKET_FEATURES)
+
+
 def predict_proba(bundle: dict[str, Any], frame: pd.DataFrame) -> np.ndarray:
-    missing = [c for c in bundle["feature_columns"] if c not in FEATURE_COLUMNS_V3]
+    missing = [c for c in bundle["feature_columns"] if c not in KNOWN_COLUMNS]
     if missing:
         raise ValueError(f"Il bundle usa feature sconosciute al codice ({missing[:3]}): riaddestrare.")
-    return bundle["model"].predict_proba(_matrix(frame, bundle["medians"], list(bundle["feature_columns"])))[:, 1]
+    fallback = bundle.get("fallback")
+    if fallback is not None and not set(MARKET_FEATURES) <= set(frame.columns):
+        return predict_proba(fallback, frame)  # chiamante che non calcola le quote: tutto sulla riserva
+    p = bundle["model"].predict_proba(_matrix(frame, bundle["medians"], list(bundle["feature_columns"])))[:, 1]
+    fallback = bundle.get("fallback")
+    if fallback is not None:
+        rows = _no_market_rows(frame)
+        if rows.any():
+            p[rows] = predict_proba(fallback, frame[rows])
+    return p
 
 
 def registry() -> ModelRegistry:
@@ -185,6 +224,16 @@ def holdout_metrics(dataset: pd.DataFrame, families: tuple[str, ...] = FAMILIES,
         probs[family] = p
         results[family] = compute_probability_metrics(test[TARGET].to_numpy(), p)
     best = min(results, key=lambda f: results[f]["log_loss"])
+    if any(c in MARKET_FEATURES for c in columns):
+        # Si misura quello che verra' servito: dove mancano le quote, il modello di riserva.
+        base_cols = _without_market(columns)
+        rows = _no_market_rows(test)
+        if rows.any():
+            fb_medians = train[base_cols].replace([np.inf, -np.inf], np.nan).median()
+            fb = _estimator(best).fit(_matrix(train, fb_medians, base_cols), y_train)
+            probs[best] = probs[best].copy()
+            probs[best][rows] = fb.predict_proba(_matrix(test[rows], fb_medians, base_cols))[:, 1]
+            results[best] = compute_probability_metrics(test[TARGET].to_numpy(), probs[best])
     metrics = dict(results[best])
     metrics.pop("reliability", None)
     metrics["reliability"] = results[best].get("reliability")
@@ -216,7 +265,7 @@ def train_candidate(dataset: pd.DataFrame, *, reg: Optional[ModelRegistry] = Non
         model_path=key, market=MARKET, model_name=family, metrics=metrics,
         feature_names=list(bundle["feature_columns"]),
         params={"family": family, "target": "anytime_goal_regulation"},
-        extra={"sklearn_version": bundle["sklearn_version"], "feature_set": "v3" if bundle_uses_extra(bundle) else "v2" if bundle_uses_stats(bundle) else "v1", "n_fixtures": bundle["n_fixtures"],
+        extra={"sklearn_version": bundle["sklearn_version"], "feature_set": "v3+quote" if bundle_uses_market(bundle) else "v3" if bundle_uses_extra(bundle) else "v2" if bundle_uses_stats(bundle) else "v1", "n_fixtures": bundle["n_fixtures"],
                "train_until": bundle["train_until"], "dataset_version": f"player_scoring:{bundle['train_until']}"},
         stage="candidate",
     )
@@ -276,7 +325,7 @@ def load_production_bundle(*, reg: Optional[ModelRegistry] = None) -> Optional[d
     except Exception:  # noqa: BLE001 - bucket non raggiungibile = nessun modello, non un crash del job
         logger.exception("Scorer: impossibile leggere il modello production")
         return None
-    if bundle.get("sklearn_version") != sklearn.__version__ or not set(bundle.get("feature_columns", [])) <= set(FEATURE_COLUMNS_V3):
+    if bundle.get("sklearn_version") != sklearn.__version__ or not set(bundle.get("feature_columns", [])) <= KNOWN_COLUMNS:
         logger.warning("Scorer: modello production non compatibile (sklearn o feature cambiate): riaddestrare e ripromuovere")
         return None
     bundle["run_id"] = run["run_id"]
