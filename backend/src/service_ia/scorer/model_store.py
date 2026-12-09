@@ -89,15 +89,16 @@ def _estimator(family: str = "voting"):
 
 
 def market_features_enabled() -> bool:
-    """`SCORER_MARKET_FEATURES=1` (solo con v3): aggiunge i gol attesi dalle quote (`market_features.py`).
-    Variabile separata da `PLAYER_FEATURE_SET`, che legge anche il modello cartellini giocatori."""
-    return feature_set_name() == "v3" and os.getenv("SCORER_MARKET_FEATURES", "").strip().lower() in ("1", "true", "yes")
+    """Con v3 i marcatori usano anche i gol attesi dalle quote (`market_features.py`), sempre: il controllo
+    di promozione notturno decide se il modello nuovo entra in uso. `SCORER_MARKET_FEATURES=0` li spegne
+    solo per emergenza (variabile separata da `PLAYER_FEATURE_SET`, letta anche dai cartellini giocatori)."""
+    return feature_set_name() == "v3" and os.getenv("SCORER_MARKET_FEATURES", "1").strip().lower() not in ("0", "false", "no")
 
 
 def active_columns() -> list[str]:
     """Colonne usate per ADDESTRARE. Default v1; `PLAYER_FEATURE_SET=v2` aggiunge le statistiche per giocatore,
     `v3` anche minuti/forma/avversario (serve il dataset costruito con `with_extra=True`), piu' i gol attesi
-    dalle quote con `SCORER_MARKET_FEATURES=1`."""
+    dalle quote (vedi `market_features_enabled`)."""
     columns = list({"v2": FEATURE_COLUMNS_V2, "v3": FEATURE_COLUMNS_V3}.get(
         os.getenv("PLAYER_FEATURE_SET", "v1").lower(), FEATURE_COLUMNS))
     return columns + MARKET_FEATURES if market_features_enabled() else columns

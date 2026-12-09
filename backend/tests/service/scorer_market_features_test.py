@@ -54,10 +54,13 @@ class TestAddMarketFeatures(unittest.TestCase):
 
 
 class TestActiveColumns(unittest.TestCase):
-    def test_market_columns_only_with_v3_and_flag(self):
+    def test_market_columns_on_by_default_with_v3(self):
         with mock.patch.dict(os.environ, {"PLAYER_FEATURE_SET": "v3", "SCORER_MARKET_FEATURES": "1"}):
             self.assertEqual(ms.active_columns(), list(FEATURE_COLUMNS_V3) + MARKET_FEATURES)
-        with mock.patch.dict(os.environ, {"PLAYER_FEATURE_SET": "v3", "SCORER_MARKET_FEATURES": ""}):
+        with mock.patch.dict(os.environ, {"PLAYER_FEATURE_SET": "v3"}):
+            os.environ.pop("SCORER_MARKET_FEATURES", None)
+            self.assertEqual(ms.active_columns(), list(FEATURE_COLUMNS_V3) + MARKET_FEATURES)  # acceso di default
+        with mock.patch.dict(os.environ, {"PLAYER_FEATURE_SET": "v3", "SCORER_MARKET_FEATURES": "0"}):
             self.assertEqual(ms.active_columns(), list(FEATURE_COLUMNS_V3))
         with mock.patch.dict(os.environ, {"PLAYER_FEATURE_SET": "v2", "SCORER_MARKET_FEATURES": "1"}):
             self.assertEqual(ms.active_columns(), list(FEATURE_COLUMNS_V2))
