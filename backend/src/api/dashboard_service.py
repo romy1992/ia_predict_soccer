@@ -1348,6 +1348,9 @@ class DashboardService:
             "red_cards": None,
             "cards": None,
             "corners": None,
+            # Per squadra: servono a chiudere corner squadra e handicap corner (dettaglio partita).
+            "corners_home": None,
+            "corners_away": None,
         }
         if match is None:
             return totals
@@ -1370,6 +1373,7 @@ class DashboardService:
             totals["cards"] = totals["yellow_cards"] + totals["red_cards"]
         if all(value is not None for value in corners):
             totals["corners"] = int(corners[0]) + int(corners[1])
+            totals["corners_home"], totals["corners_away"] = int(corners[0]), int(corners[1])
         return totals
 
     @staticmethod

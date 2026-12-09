@@ -1590,7 +1590,7 @@ class TestSerializeRowsAnnotateCorrectnessOnlyWhenFinished(unittest.TestCase):
 
         self.assertEqual(
             DashboardService._extract_actual_totals(match),
-            {"yellow_cards": 5, "red_cards": 1, "cards": 6, "corners": 10},
+            {"yellow_cards": 5, "red_cards": 1, "cards": 6, "corners": 10, "corners_home": 4, "corners_away": 6},
         )
 
     def test_serialize_match_adds_correct_for_finished_match(self):
