@@ -550,7 +550,9 @@ class FilterMarketService:
             raise ValueError(f"Colonna target {colonna_y} assente nel frame {famiglia}")
 
         colonne_y_altre = [c for c in frame.columns if c.startswith("y_") and c != colonna_y]
-        frame = frame.drop(columns=colonne_y_altre).rename(columns={colonna_y: "y"})
+        # `total_corners`/`total_cards` e' il conteggio reale da cui nasce il bersaglio: lasciato nel
+        # dataset, `train_market` lo usava come feature (AUC 1,0 in training, colonna assente in previsione).
+        frame = frame.drop(columns=colonne_y_altre + [f"total_{famiglia}"], errors="ignore").rename(columns={colonna_y: "y"})
         return frame
 
     def _fetch_match_dict(self, fixture_id: int) -> Optional[dict]:

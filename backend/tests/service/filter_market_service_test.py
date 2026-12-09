@@ -570,6 +570,33 @@ class TestPerOutcomeOddsFeatures(unittest.TestCase):
         self.assertTrue(FilterMarketService.LEGACY_ODDS_FEATURES.issuperset(legacy.keys()))
 
 
+class TestLineDatasetWithoutTargetTotal(unittest.TestCase):
+    """`build_dataset` dei mercati a linea: il totale reale (da cui nasce `y`) non resta tra le colonne,
+    altrimenti `train_market` lo usa come feature."""
+
+    def _frame(self, family):
+        import pandas as pd
+
+        return pd.DataFrame({
+            "id_fixture": [1, 2], "prediction_at": ["2026-01-01", "2026-01-02"], "odds_mean_line_9_5": [1.9, 2.0],
+            f"total_{family}": [12, 7], "y_line_8_5": [1, 0], "y_line_9_5": [1, 0], "y_line_3_5": [1, 1],
+        })
+
+    def test_corners_and_cards_drop_total_and_other_targets(self):
+        for family, market, builder in (
+            ("corners", "corners_line_9_5", "src.ml.markets.corners.corners_market.build_corners_frame_from_records"),
+            ("cards", "cards_line_3_5", "src.ml.markets.cards.cards_market.build_cards_frame_from_records"),
+        ):
+            service = FilterMarketService()
+            service._search_matches = lambda seasons=None, status="FT": []
+            with mock.patch(builder, return_value=self._frame(family)):
+                frame = service._build_line_dataset(market, None, True)
+            self.assertNotIn(f"total_{family}", frame.columns, family)
+            self.assertIn("y", frame.columns)
+            self.assertEqual([c for c in frame.columns if c.startswith("y_")], [])
+            self.assertIn("odds_mean_line_9_5", frame.columns)
+
+
 if __name__ == "__main__":
     unittest.main()
 
