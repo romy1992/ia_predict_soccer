@@ -345,6 +345,25 @@ class TestLiveDataRepositoryWithDb(unittest.TestCase):
         active = self.repo.list_active_fixture_ids()
         self.assertEqual(active, [100])
 
+    def test_latest_snapshots_many_fixtures_and_since_window(self):
+        def snap(fixture_id, status, hour):
+            return extract_fixture_snapshot(
+                _raw_fixture(fixture_id=fixture_id, status=status),
+                captured_at=datetime(2026, 12, 9, hour, 0, tzinfo=timezone.utc),
+            )
+
+        self.repo.save_fixture_snapshots([
+            snap(100, "1H", 10), snap(100, "2H", 11),  # live, recente
+            snap(200, "1H", 10), snap(200, "FT", 12),  # finita
+            snap(300, "1H", 2),  # mai chiusa, ma vecchia
+        ])
+        latest = self.repo.latest_fixture_snapshots()
+        self.assertEqual({k: v.status for k, v in latest.items()}, {100: "2H", 200: "FT", 300: "1H"})
+        since = datetime(2026, 12, 9, 8, 0, tzinfo=timezone.utc)
+        self.assertEqual(sorted(self.repo.latest_fixture_snapshots(since=since)), [100, 200])
+        self.assertEqual(sorted(self.repo.list_active_fixture_ids()), [100, 300])
+        self.assertEqual([s.fixture_id for s in self.repo.list_live_fixture_snapshots(since=since)], [100])
+
     def test_save_events_is_idempotent_on_repeated_poll(self):
         """Stesso evento osservato in due poll successivi (l'API ritorna
         SEMPRE l'elenco completo) -> id deterministico -> `merge` aggiorna

@@ -3,6 +3,8 @@ from __future__ import annotations
 from datetime import datetime, timezone
 from typing import Optional
 
+from sqlalchemy import and_, func
+
 from src.data.live.live_models import LiveFixtureSnapshot, LiveFixtureStatSnapshot, LiveMatchEvent
 from src.repository.base.repository_db import SessionLocal
 
@@ -54,25 +56,46 @@ class LiveDataRepository:
                 .all()
             )
 
-    def latest_fixture_snapshots(self) -> dict[int, LiveFixtureSnapshot]:
-        """Ultimo snapshot per fixture (in memoria: il volume atteso per il
-        solo sottoinsieme "live" e' piccolo, stesso ordine di grandezza di
-        `_fetch_api_live_fixtures`/`DashboardService`, non l'intero storico)."""
+    def latest_fixture_snapshots(self, since: Optional[datetime] = None) -> dict[int, LiveFixtureSnapshot]:
+        """Ultimo snapshot per fixture, scelto in SQL: si caricano solo le righe piu' recenti di ogni
+        fixture, non l'intero storico (che cresce a ogni poll e, letto tutto, bloccava `/live/fixtures`
+        per 10-15 s con picchi di memoria oltre 1,5 GB). `since`: solo snapshot catturati da quell'istante."""
         with SessionLocal() as session:
-            rows = session.query(LiveFixtureSnapshot).order_by(LiveFixtureSnapshot.captured_at.asc()).all()
+            newest = session.query(
+                LiveFixtureSnapshot.fixture_id.label("fixture_id"),
+                func.max(LiveFixtureSnapshot.captured_at).label("captured_at"),
+            )
+            if since is not None:
+                newest = newest.filter(LiveFixtureSnapshot.captured_at >= since)
+            newest = newest.group_by(LiveFixtureSnapshot.fixture_id).subquery()
+            rows = (
+                session.query(LiveFixtureSnapshot)
+                .join(
+                    newest,
+                    and_(
+                        LiveFixtureSnapshot.fixture_id == newest.c.fixture_id,
+                        LiveFixtureSnapshot.captured_at == newest.c.captured_at,
+                    ),
+                )
+                .order_by(LiveFixtureSnapshot.captured_at.asc(), LiveFixtureSnapshot.id_snapshot.asc())
+                .all()
+            )
         latest: dict[int, LiveFixtureSnapshot] = {}
         for row in rows:
             latest[int(row.fixture_id)] = row
         return latest
 
-    def list_active_fixture_ids(self) -> list[int]:
+    def list_active_fixture_ids(self, since: Optional[datetime] = None) -> list[int]:
         """Fixture il cui ULTIMO snapshot noto non e' in uno stato finale -
         base per decidere quali fixture ripollare (eventi/statistiche) senza
         rifare da zero la lista "live" via provider ad ogni singola chiamata."""
-        latest = self.latest_fixture_snapshots()
+        return [int(snapshot.fixture_id) for snapshot in self.list_live_fixture_snapshots(since=since)]
+
+    def list_live_fixture_snapshots(self, since: Optional[datetime] = None) -> list[LiveFixtureSnapshot]:
+        """Ultimo snapshot delle fixture non ancora in stato finale (una sola lettura)."""
         return [
-            fixture_id
-            for fixture_id, snapshot in latest.items()
+            snapshot
+            for snapshot in self.latest_fixture_snapshots(since=since).values()
             if (snapshot.status or "").upper() not in _FINAL_STATUSES
         ]
 

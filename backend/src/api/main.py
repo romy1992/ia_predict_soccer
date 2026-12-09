@@ -806,18 +806,18 @@ def trigger_live_sync(payload: JobLiveSyncRequest, background_tasks: BackgroundT
     return JobResponse(queued=False, message="Live sync job completed", details=report)
 
 
+LIVE_FIXTURES_WINDOW = timedelta(hours=4)
+
+
 @app.get("/live/fixtures", response_model=LiveFixturesResponse)
 def live_fixtures() -> LiveFixturesResponse:
     """LIVE-01: fixture attualmente live nel dataset DISTINTO (ultimo
     snapshot per fixture non in stato finale) - dato grezzo della pipeline,
     NON il dettaglio arricchito con predizioni di `/dashboard/live`."""
-    repository = LiveDataRepository()
-    latest = repository.latest_fixture_snapshots()
-    rows = [
-        snapshot.to_dict()
-        for fixture_id, snapshot in latest.items()
-        if fixture_id in set(repository.list_active_fixture_ids())
-    ]
+    # Solo snapshot recenti (il poll live gira ogni ~90 s): una partita senza snapshot da ore non e'
+    # "in corso", e cosi' non si rilegge l'intero storico. Una sola lettura, non una per fixture.
+    since = datetime.now(timezone.utc) - LIVE_FIXTURES_WINDOW
+    rows = [snapshot.to_dict() for snapshot in LiveDataRepository().list_live_fixture_snapshots(since=since)]
     rows.sort(key=lambda row: row.get("fixture_id") or 0)
     return LiveFixturesResponse(total=len(rows), rows=rows)
 
