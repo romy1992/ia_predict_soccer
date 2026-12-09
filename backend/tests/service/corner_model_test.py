@@ -342,12 +342,11 @@ class TestFoldEProfilo(unittest.TestCase):
             build_profile_dataset(FilterMarketService(), "cards_line_4_5", None, FEATURE_SET_CORNERS_DIST)
 
     def test_default_dei_mercati_corner(self):
-        # Il profilo diventa di default solo se batte il modello in uso sugli stessi fold (vedi feature_profiles).
-        from src.ml.serving import feature_profiles as fp
-
+        # Default dal 2026-12-09: batte la ricetta corner precedente sugli stessi fold (vedi feature_profiles).
         for market in CORNERS_DIST_MARKETS:
-            expected = FEATURE_SET_CORNERS_DIST if fp.DEFAULT_FEATURE_SET_BY_MARKET.get(market) else FEATURE_SET_LEGACY
-            self.assertEqual(default_feature_set(market), expected)
+            self.assertEqual(default_feature_set(market), FEATURE_SET_CORNERS_DIST)
+        # i cartellini restano legacy
+        self.assertEqual(default_feature_set("cards_line_4_5"), FEATURE_SET_LEGACY)
 
     def test_build_model_input_mette_zero_alle_feature_assenti(self):
         frame = pd.DataFrame([{"market": CORNERS_DIST_SOURCE_MARKET, "id_fixture": 1, "cf10_h": 5.0}])

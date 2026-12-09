@@ -33,6 +33,8 @@ Profili:
                       (forma corner + rating online + gol attesi delle quote gol, poi le quote
                       corner sports-api), margini Binomiale Negativa, copula di Frank; ogni
                       mercato e' una somma di celle. Vedi `src/ml/markets/corner_model`.
+                      DEFAULT dei corners_line_* dal 2026-12-09 (nessuno e' in produzione: serve
+                      un training esplicito e una promozione).
 
 Modulo puro (nessun accesso a DB/bucket): riceve righe e frame.
 """
@@ -82,6 +84,9 @@ DEFAULT_FEATURE_SET_BY_MARKET: dict[str, str] = {
     "under_over_3_5": FEATURE_SET_GOAL_DIST,
     "dc": FEATURE_SET_FROM_1X2_LOGIT,
     "h2h": FEATURE_SET_FROM_1X2_LOGIT,
+    # dal 2026-12-09: sugli stessi fold batte la ricetta corner precedente (l'ultima in produzione, ritirata
+    # il 2026-09-21) su tutte e quattro le linee, 5/5 fold, log loss da -0,017 a -0,029
+    **{m: FEATURE_SET_CORNERS_DIST for m in CORNERS_DIST_MARKETS},
 }
 
 # Profili applicabili a un mercato SOLO su richiesta esplicita (non di default).
@@ -89,8 +94,6 @@ DEFAULT_FEATURE_SET_BY_MARKET: dict[str, str] = {
 # identica: +0.0015 log loss, 1/5 fold): resta disponibile ma il nightly non lo usa.
 OPT_IN_FEATURE_SET_BY_MARKET: dict[str, str] = {
     "under_over_3_5": FEATURE_SET_XG_NAN,
-    # corner: profilo nuovo richiedibile; diventa di default solo se batte il modello in uso sugli stessi fold
-    **{m: FEATURE_SET_CORNERS_DIST for m in CORNERS_DIST_MARKETS},
 }
 
 # Profili precedenti ancora richiedibili (confronto, rollback di un training); `legacy` lo e' sempre.
