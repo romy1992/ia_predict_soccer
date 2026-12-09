@@ -3,13 +3,16 @@ import tempfile
 import unittest
 from unittest import mock
 
-from fastapi.testclient import TestClient
 
 from src.api import main as api_main
+from tests.support.auth_client import authed_client, start_test_auth
 from src.service_ia.training.model_registry import ModelRegistry
 
 
 class TestModelLegendEndpoint(unittest.TestCase):
+    def setUp(self):
+        start_test_auth(self)
+
     def test_reflects_real_production_state_per_market(self):
         # Stesso principio di test di `markets_endpoint_test.py`: un
         # registry temporaneo, isolato, con UN mercato promosso e uno no -
@@ -32,7 +35,7 @@ class TestModelLegendEndpoint(unittest.TestCase):
             )  # mai promosso: resta "candidate"
 
             with mock.patch.object(api_main, "ModelRegistry", lambda: registry):
-                client = TestClient(api_main.app)
+                client = authed_client(api_main.app)
                 response = client.get("/models/legend")
 
         self.assertEqual(response.status_code, 200)
@@ -46,7 +49,7 @@ class TestModelLegendEndpoint(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             registry = ModelRegistry(registry_dir=tmp)
             with mock.patch.object(api_main, "ModelRegistry", lambda: registry):
-                client = TestClient(api_main.app)
+                client = authed_client(api_main.app)
                 response = client.get("/models/legend")
 
         payload = response.json()

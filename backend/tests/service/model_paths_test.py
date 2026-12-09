@@ -70,11 +70,12 @@ class TestDestinationSubdir(unittest.TestCase):
 
     def test_gli_altri_mercati_restano_nella_radice(self):
         self.assertEqual(destination_subdir("under_over_4_5"), "")
-        self.assertEqual(destination_subdir("goal_no_goal"), "")
 
-    def test_h2h_e_dc_stanno_nella_cartella_del_mercato(self):
+    def test_h2h_dc_e_gol_stanno_nella_cartella_del_mercato(self):
+        # Goal/No Goal ha la sua cartella come h2h e dc (MERCATI_CARTELLA_EVENTO).
         self.assertEqual(destination_subdir("h2h"), "h2h")
         self.assertEqual(destination_subdir("dc"), "dc")
+        self.assertEqual(destination_subdir("goal_no_goal"), "goal_no_goal")
 
 
 class TestResolveModelPath(unittest.TestCase):

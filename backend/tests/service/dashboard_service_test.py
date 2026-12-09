@@ -54,7 +54,7 @@ class TestDashboardService(unittest.TestCase):
 
     def test_get_day_matches_from_api_feed(self):
         service = DashboardService()
-        service.registry.list_markets = lambda: ["h2h"]
+        service.registry.list_markets = service.registry.list_active_markets = lambda: ["h2h"]
         service._fetch_api_day_fixtures = lambda target_date, force_refresh=False: [
             self._fixture(1001, "2026-09-01", "NS", "Inter", "Milan"),
             self._fixture(1002, "2026-09-01", "1H", "Roma", "Lazio"),
@@ -83,7 +83,7 @@ class TestDashboardService(unittest.TestCase):
 
     def test_get_live_matches_filter(self):
         service = DashboardService()
-        service.registry.list_markets = lambda: ["h2h"]
+        service.registry.list_markets = service.registry.list_active_markets = lambda: ["h2h"]
         service.get_day_matches = mock.Mock(
             return_value=dashboard_service_module.DashboardDayData(
                 date="2099-09-01",
@@ -111,7 +111,7 @@ class TestDashboardService(unittest.TestCase):
 
     def test_get_match_detail_cards_and_timeline(self):
         service = DashboardService()
-        service.registry.list_markets = lambda: ["under_over_2_5", "goal_no_goal"]
+        service.registry.list_markets = service.registry.list_active_markets = lambda: ["under_over_2_5", "goal_no_goal"]
 
         service._fetch_api_fixture_detail = lambda fixture_id: self._fixture(
             fixture_id=fixture_id,
@@ -195,12 +195,16 @@ class TestDashboardService(unittest.TestCase):
         reale): a differenza della vista lista, qui il `db_match` con le
         statistiche finali arriva da `_fetch_db_match_by_fixture`."""
         service = DashboardService()
-        service.registry.list_markets = lambda: ["h2h"]
+        service.registry.list_markets = service.registry.list_active_markets = lambda: ["h2h"]
 
         service._fetch_api_fixture_detail = lambda fixture_id: self._fixture(
             fixture_id=fixture_id, day="2026-09-01", status="FT", home="Inter", away="Roma"
         )
-        db_match = Match(id_match_fk=str(uuid.uuid4()), id_fixture=1234, id_team_home=10, id_team_away=20)
+        # Il dettaglio legge prima il DB (l'API solo per le partite live): la partita finita sta nel DB.
+        db_match = Match(
+            id_match_fk=str(uuid.uuid4()), id_fixture=1234, id_team_home=10, id_team_away=20,
+            status="FT", date_match="2026-09-01T18:45:00+00:00",
+        )
         db_match.statistics = [
             Statistics(id_statistics_fk=str(uuid.uuid4()), statistics_team_id=10, score_ft=1),
             Statistics(id_statistics_fk=str(uuid.uuid4()), statistics_team_id=20, score_ft=0),
@@ -222,7 +226,7 @@ class TestDashboardService(unittest.TestCase):
         da eventuali righe gia' salvate - il chiamante ha chiesto
         esplicitamente un ricalcolo, non un fast-path."""
         service = DashboardService()
-        service.registry.list_markets = lambda: ["h2h", "goal_no_goal"]
+        service.registry.list_markets = service.registry.list_active_markets = lambda: ["h2h", "goal_no_goal"]
         service._fetch_api_fixture_detail = lambda fixture_id: self._fixture(
             fixture_id=fixture_id, day="2026-09-01", status="FT", home="Inter", away="Roma"
         )
@@ -248,7 +252,7 @@ class TestDashboardService(unittest.TestCase):
 
     def test_recompute_predictions_respects_explicit_markets(self):
         service = DashboardService()
-        service.registry.list_markets = lambda: ["h2h", "goal_no_goal", "under_over_2_5"]
+        service.registry.list_markets = service.registry.list_active_markets = lambda: ["h2h", "goal_no_goal", "under_over_2_5"]
         service._fetch_api_fixture_detail = lambda fixture_id: self._fixture(
             fixture_id=fixture_id, day="2026-09-01", status="FT", home="Inter", away="Roma"
         )
@@ -268,7 +272,7 @@ class TestDashboardService(unittest.TestCase):
 
     def test_recompute_predictions_fixture_not_found(self):
         service = DashboardService()
-        service.registry.list_markets = lambda: ["h2h"]
+        service.registry.list_markets = service.registry.list_active_markets = lambda: ["h2h"]
         service._fetch_api_fixture_detail = lambda fixture_id: None
         service._fetch_db_match_by_fixture = lambda fixture_id: None
 
@@ -288,7 +292,7 @@ class TestDashboardService(unittest.TestCase):
         LISTA (Match Center) deve includere badge decision/quote/edge/EV
         senza alcuna fetch odds aggiuntiva verso l'API esterna."""
         service = DashboardService()
-        service.registry.list_markets = lambda: ["h2h"]
+        service.registry.list_markets = service.registry.list_active_markets = lambda: ["h2h"]
         service._fetch_api_day_fixtures = lambda target_date, force_refresh=False: []
 
         match = Match(
@@ -332,7 +336,7 @@ class TestDashboardService(unittest.TestCase):
         dedicata per riga, deliberatamente evitata per non consumare la
         quota API-Sports su centinaia di righe) - mai un dato inventato."""
         service = DashboardService()
-        service.registry.list_markets = lambda: ["h2h"]
+        service.registry.list_markets = service.registry.list_active_markets = lambda: ["h2h"]
         service._fetch_api_day_fixtures = lambda target_date, force_refresh=False: [
             self._fixture(1001, "2026-09-01", "NS", "Inter", "Milan"),
         ]
@@ -563,7 +567,7 @@ class TestDashboardService(unittest.TestCase):
         provider esterno (prima: sempre chiamata, fino a 18 richieste HTTP
         per cambio data, una per campionato configurato)."""
         service = DashboardService()
-        service.registry.list_markets = lambda: ["h2h"]
+        service.registry.list_markets = service.registry.list_active_markets = lambda: ["h2h"]
 
         def _boom(target_date, force_refresh=False):
             raise AssertionError("_fetch_api_day_fixtures NON deve essere chiamato: il DB ha gia' dati per la data")
@@ -591,7 +595,7 @@ class TestDashboardService(unittest.TestCase):
     def test_get_day_matches_does_not_call_api_when_db_is_empty(self):
         """La vista passiva resta DB-first anche quando il DB è vuoto."""
         service = DashboardService()
-        service.registry.list_markets = lambda: ["h2h"]
+        service.registry.list_markets = service.registry.list_active_markets = lambda: ["h2h"]
         call_count = {"n": 0}
 
         def _counting_fetch(target_date, force_refresh=False):
@@ -610,7 +614,7 @@ class TestDashboardService(unittest.TestCase):
     def test_get_day_matches_does_not_call_api_for_rows_from_other_dates(self):
         """Righe fuori data non riattivano implicitamente il provider."""
         service = DashboardService()
-        service.registry.list_markets = lambda: ["h2h"]
+        service.registry.list_markets = service.registry.list_active_markets = lambda: ["h2h"]
         call_count = {"n": 0}
 
         def _counting_fetch(target_date, force_refresh=False):
@@ -635,7 +639,7 @@ class TestDashboardService(unittest.TestCase):
     def test_get_day_matches_is_db_first_for_future_date(self):
         """Anche le date future leggono gli snapshot prodotti dai job."""
         service = DashboardService()
-        service.registry.list_markets = lambda: ["h2h"]
+        service.registry.list_markets = service.registry.list_active_markets = lambda: ["h2h"]
         call_count = {"n": 0}
 
         def _counting_fetch(target_date, force_refresh=False):
@@ -660,7 +664,7 @@ class TestDashboardService(unittest.TestCase):
     def test_get_day_matches_is_db_first_for_today(self):
         """Anche oggi la vista non interroga il provider: lo fanno i job."""
         service = DashboardService()
-        service.registry.list_markets = lambda: ["h2h"]
+        service.registry.list_markets = service.registry.list_active_markets = lambda: ["h2h"]
         call_count = {"n": 0}
 
         def _counting_fetch(target_date, force_refresh=False):
@@ -689,7 +693,7 @@ class TestDashboardService(unittest.TestCase):
         comunque richiamare il provider esterno (caso eccezionale: dato
         importato errato, correzione tardiva del provider)."""
         service = DashboardService()
-        service.registry.list_markets = lambda: ["h2h"]
+        service.registry.list_markets = service.registry.list_active_markets = lambda: ["h2h"]
         call_count = {"n": 0}
 
         def _counting_fetch(target_date, force_refresh=False):
@@ -721,7 +725,7 @@ class TestDashboardService(unittest.TestCase):
         bottone puo' forzare una chiamata quando la quota e' al 100%."""
         service = DashboardService()
         service.cfg = type("Cfg", (), {"leagues": [135], "seasons": [2026]})()
-        service.registry.list_markets = lambda: ["h2h"]
+        service.registry.list_markets = service.registry.list_active_markets = lambda: ["h2h"]
         service._fetch_matches = lambda target_date=None, day_margin=1: []
         service._predict_fixture = lambda fixture_id, markets, db_match=None, status=None, allow_compute=True: {}
         DashboardService._api_cache = {}
@@ -743,7 +747,7 @@ class TestDashboardService(unittest.TestCase):
         per le righe DB-only sia (quando `force_refresh` bypassa lo skip
         API) per quelle arricchite dal feed esterno."""
         service = DashboardService()
-        service.registry.list_markets = lambda: ["h2h"]
+        service.registry.list_markets = service.registry.list_active_markets = lambda: ["h2h"]
 
         historical_match = Match(
             id_match_fk=str(uuid.uuid4()),
@@ -770,7 +774,7 @@ class TestDashboardService(unittest.TestCase):
     def test_get_day_matches_today_reads_only_saved_predictions(self):
         """Oggi/date future leggono snapshot job senza calcolo inline."""
         service = DashboardService()
-        service.registry.list_markets = lambda: ["h2h"]
+        service.registry.list_markets = service.registry.list_active_markets = lambda: ["h2h"]
 
         today = dashboard_service_module.datetime.now(dashboard_service_module.timezone.utc).date()
         today_match = Match(
@@ -795,7 +799,7 @@ class TestDashboardService(unittest.TestCase):
 
     def test_get_day_matches_loads_snapshots_once_for_all_fixtures(self):
         service = DashboardService()
-        service.registry.list_markets = lambda: ["h2h", "goal_no_goal"]
+        service.registry.list_markets = service.registry.list_active_markets = lambda: ["h2h", "goal_no_goal"]
         matches = [
             Match(
                 id_match_fk=str(uuid.uuid4()),

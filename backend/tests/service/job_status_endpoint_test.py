@@ -2,13 +2,16 @@ import tempfile
 import unittest
 from unittest import mock
 
-from fastapi.testclient import TestClient
 
 from src.jobs.job_history import JobHistory
 from src.api import main as api_main
+from tests.support.auth_client import authed_client, start_test_auth
 
 
 class TestJobStatusEndpoint(unittest.TestCase):
+    def setUp(self):
+        start_test_auth(self)
+
     def test_get_job_returns_progress_summary(self):
         with tempfile.TemporaryDirectory() as tmp:
             history = JobHistory(path=f"{tmp}/jobs.jsonl")
@@ -20,7 +23,7 @@ class TestJobStatusEndpoint(unittest.TestCase):
             )
 
             with mock.patch.object(api_main, "JobHistory", lambda: history):
-                client = TestClient(api_main.app)
+                client = authed_client(api_main.app)
                 missing = client.get("/jobs/does-not-exist")
                 self.assertEqual(missing.status_code, 404)
                 ok = client.get(f"/jobs/{row['job_id']}")

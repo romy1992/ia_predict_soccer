@@ -3,13 +3,16 @@ import tempfile
 import unittest
 from unittest import mock
 
-from fastapi.testclient import TestClient
 
 from src.api import main as api_main
+from tests.support.auth_client import authed_client, start_test_auth
 from src.service_ia.training.model_registry import ModelRegistry
 
 
 class TestMarketsEndpoint(unittest.TestCase):
+    def setUp(self):
+        start_test_auth(self)
+
     def test_excludes_markets_whose_production_is_archived(self):
         # Riproduce lo scenario reale (2026-09-16): under_over_4_5 non e'
         # mai stato rifatto con la procedura nuova, il suo modello in
@@ -32,7 +35,7 @@ class TestMarketsEndpoint(unittest.TestCase):
             registry.promote(run_id=attivo["run_id"], to_stage="production", actor="test")
 
             with mock.patch.object(api_main, "ModelRegistry", lambda: registry):
-                client = TestClient(api_main.app)
+                client = authed_client(api_main.app)
                 response = client.get("/markets")
 
             self.assertEqual(response.status_code, 200)

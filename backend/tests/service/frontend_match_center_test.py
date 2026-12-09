@@ -63,7 +63,8 @@ def test_mobile_view_keeps_void_odd_and_situation_visible():
     table = (FRONTEND / "features/matches/components/MatchTable.jsx").read_text(encoding="utf-8")
     mobile = table.split('className="match-center-mobile"', maxsplit=1)[1]
     assert "Quota void IA" in mobile
-    assert "Situazione" in mobile
+    # Dal restyling del 2026-10-13 la situazione e' un badge in testa alla card (senza etichetta).
+    assert "value-badge" in mobile and "decision?.value_label" in mobile
     assert "ROI atteso" in mobile
 
 
