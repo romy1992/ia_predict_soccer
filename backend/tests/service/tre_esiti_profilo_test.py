@@ -29,11 +29,11 @@ from tests.service.feature_profiles_test import _match
 
 class TestRisoluzioneProfilo(unittest.TestCase):
     def test_default_h2h_dc_e_ritorno_alla_ricetta_precedente(self):
-        # opt-in finche' l'utente non lo rende default
-        self.assertEqual(default_feature_set("h2h"), FEATURE_SET_LEGACY)
-        self.assertEqual(default_feature_set("dc"), FEATURE_SET_DC_FROM_1X2)
-        self.assertEqual(resolve_feature_set("h2h", FEATURE_SET_FROM_1X2_LOGIT), FEATURE_SET_FROM_1X2_LOGIT)
-        self.assertEqual(resolve_feature_set("dc", FEATURE_SET_FROM_1X2_LOGIT), FEATURE_SET_FROM_1X2_LOGIT)
+        # default dal 2026-12-09
+        self.assertEqual(default_feature_set("h2h"), FEATURE_SET_FROM_1X2_LOGIT)
+        self.assertEqual(default_feature_set("dc"), FEATURE_SET_FROM_1X2_LOGIT)
+        self.assertEqual(resolve_feature_set("h2h"), FEATURE_SET_FROM_1X2_LOGIT)
+        self.assertEqual(resolve_feature_set("dc"), FEATURE_SET_FROM_1X2_LOGIT)
         # le ricette precedenti restano richiedibili (confronto, rollback)
         self.assertEqual(resolve_feature_set("h2h", "legacy"), FEATURE_SET_LEGACY)
         self.assertEqual(resolve_feature_set("dc", FEATURE_SET_DC_FROM_1X2), FEATURE_SET_DC_FROM_1X2)

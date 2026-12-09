@@ -21,11 +21,11 @@ Profili:
                       notte-gol, 2026-12-08): due Poisson (casa, trasferta) con
                       correzione Dixon-Coles, una matrice dei punteggi, ogni mercato
                       e' una somma di celle. Feature: solo quote (U/O 2,5 e 1X2), vedi
-                      `src/ml/markets/goal_model`. Opt-in (default da decidere).
+                      `src/ml/markets/goal_model`. DEFAULT di Goal/No Goal e U/O 1,5/2,5/3,5 dal 2026-12-09.
 - `from_1x2_logit_v1` (2026-12-08) h2h (P(1)) e dc (P(1)+P(X)) derivati da UNA
                       regressione logistica multinomiale sui soli logit delle
                       probabilita' 1X2 senza margine (`MarketLogit3`); stesse righe
-                      e stesse colonne di `dc_from_1x2_v1`. Opt-in dal 2026-12-08 (default da decidere):
+                      e stesse colonne di `dc_from_1x2_v1`. DEFAULT di h2h e dc dal 2026-12-09:
                       sugli stessi fold batte il modello in uso (h2h -0,0049 log loss, dc -0,0059,
                       5/5 fold, ECE entro il rumore) e il bookmaker senza margine.
 
@@ -62,8 +62,14 @@ GOAL_DIST_SOURCE_MARKET = "goal_model"
 
 # Profilo con cui un training NUOVO addestra il mercato (gli altri restano legacy).
 DEFAULT_FEATURE_SET_BY_MARKET: dict[str, str] = {
-    "goal_no_goal": FEATURE_SET_GG_WIDE,
-    "dc": FEATURE_SET_DC_FROM_1X2,
+    # dal 2026-12-09, su decisione dell'utente: le tre linee U/O insieme (stessa matrice dei punteggi,
+    # P(>1,5) >= P(>2,5) >= P(>3,5) per costruzione)
+    "goal_no_goal": FEATURE_SET_GOAL_DIST,
+    "under_over_1_5": FEATURE_SET_GOAL_DIST,
+    "under_over_2_5": FEATURE_SET_GOAL_DIST,
+    "under_over_3_5": FEATURE_SET_GOAL_DIST,
+    "dc": FEATURE_SET_FROM_1X2_LOGIT,
+    "h2h": FEATURE_SET_FROM_1X2_LOGIT,
 }
 
 # Profili applicabili a un mercato SOLO su richiesta esplicita (non di default).
@@ -73,13 +79,10 @@ OPT_IN_FEATURE_SET_BY_MARKET: dict[str, str] = {
     "under_over_3_5": FEATURE_SET_XG_NAN,
 }
 
-# Profili aggiuntivi opt-in per mercato (notte 2026-12-08): passano il controllo sugli stessi
-# fold ma NON sono default finche' l'utente non decide, perche' il retrain notturno su Railway
-# promuoverebbe da solo. Per renderli default: spostarli in DEFAULT_FEATURE_SET_BY_MARKET.
+# Profili precedenti ancora richiedibili (confronto, rollback di un training); `legacy` lo e' sempre.
 EXTRA_OPT_IN_FEATURE_SETS: dict[str, tuple[str, ...]] = {
-    "dc": (FEATURE_SET_FROM_1X2_LOGIT,),
-    "h2h": (FEATURE_SET_FROM_1X2_LOGIT,),
-    **{m: (FEATURE_SET_GOAL_DIST,) for m in GOAL_DIST_MARKETS},
+    "dc": (FEATURE_SET_DC_FROM_1X2,),
+    "goal_no_goal": (FEATURE_SET_GG_WIDE,),
 }
 
 # Esito binario che ogni profilo derivato dalla 1X2 prende dal modello a tre classi.
