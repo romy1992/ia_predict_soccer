@@ -12,12 +12,14 @@ from typing import Any, Optional
 from zoneinfo import ZoneInfo
 
 import numpy as np
+import pandas as pd
 from dateutil.parser import isoparse
 from sqlalchemy.exc import OperationalError, ProgrammingError
 from sqlalchemy.orm import load_only, noload, selectinload
 
 from src.ml.baselines.bookmaker_baseline import build_fixture_baseline, get_market_outcome_baseline
 from src.ml.markets.esiti_derivations import derived_markets_from_probabilities
+from src.ml.markets.goal_model.dataset import goal_dist_prediction_row
 from src.ml.markets.market_1x2 import Market1x2Expert, build_1x2_prediction_frame
 from src.ml.markets.totals.totals_market import enforce_monotonic_over_probabilities
 from src.ml.serving.prediction_snapshot_service import PredictionSnapshotService
@@ -1691,6 +1693,93 @@ class DashboardService:
             ),
         }
 
+    # Multigol esposti: solo gli intervalli che battono la frequenza storica (2-3 e 2-4 no, `ha_senso=false`).
+    GOAL_MARKETS_MULTIGOL_RANGES = ("1-2", "1-3", "3-5")
+    GOAL_MARKETS_EXACT_SCORE_TOP = 10
+
+    def _load_goal_market_model(self, market: str) -> Optional[tuple[Any, Optional[str]]]:
+        """(estimatore, run_id) della production di `risultato_esatto` / `multigol`
+        (profilo `goal_dist_v1`), con la stessa cache del binario di
+        `_load_1x2_expert`; None se manca il run o il modello."""
+        try:
+            run = self.registry.get_production(market=market)
+        except Exception:
+            return None
+        if run is None:
+            return None
+        model_key = resolve_model_key(run.get("model_path"))
+        if not model_key:
+            return None
+        try:
+            return self._snapshot_service._load_model(model_key), run.get("run_id")
+        except Exception:
+            return None
+
+    def _apply_goal_markets(self, payload: dict[str, Any], db_match: Optional[Match]) -> None:
+        """Aggiunge `predictions["risultato_esatto"]` e `predictions["multigol"]`
+        (modelli `goal_dist_v1`: due Poisson con Dixon-Coles dalle quote).
+
+        Come `_apply_true_1x2`: SOLO nel dettaglio match, mai nella lista, mai
+        persistito. Se manca il modello o la riga di quote (U/O 2,5) la chiave
+        non c'e' e nessuna eccezione arriva al client.
+        - risultato_esatto: i 10 punteggi piu' probabili ("casa-trasferta") + "ALTRO"
+          con il resto (somma 1) e `most_likely`;
+        - multigol: P(totale gol nell'intervallo, estremi inclusi) per 1-2, 1-3, 3-5
+          (eventi sovrapposti, NON sommano a 1)."""
+        if db_match is None or ("risultato_esatto" in payload and "multigol" in payload):
+            return
+        try:
+            match_dict = convert_orm_match_to_dict([db_match])[0]
+            row = goal_dist_prediction_row(match_dict)
+        except Exception:
+            return
+        if not row:
+            return
+        X = pd.DataFrame([row]).replace([np.inf, -np.inf], np.nan).fillna(0)
+        X = X.drop(columns=["market", "id_fixture", "season", "league", "prediction_at"], errors="ignore")
+        for market, builder in (
+            ("risultato_esatto", self._exact_score_entry),
+            ("multigol", self._multigol_entry),
+        ):
+            if market in payload:
+                continue
+            try:
+                loaded = self._load_goal_market_model(market)
+                if loaded is None:
+                    continue
+                estimator, run_id = loaded
+                probs = np.asarray(estimator.predict_proba(X), dtype=float)[0]
+                by_class = {str(c): float(p) for c, p in zip(estimator.classes_, probs)}
+                entry = builder(by_class, run_id)
+            except Exception:
+                continue
+            if entry is not None:
+                payload[market] = entry
+
+    @classmethod
+    def _exact_score_entry(cls, by_class: dict[str, float], run_id: Optional[str]) -> Optional[dict[str, Any]]:
+        scores = {k: v for k, v in by_class.items() if k.lower() != "altro"}
+        if not scores or abs(sum(by_class.values()) - 1.0) > 1e-6:
+            return None
+        top = sorted(scores.items(), key=lambda kv: kv[1], reverse=True)[: cls.GOAL_MARKETS_EXACT_SCORE_TOP]
+        probabilities = {k: v for k, v in top}
+        probabilities["ALTRO"] = max(0.0, 1.0 - sum(probabilities.values()))
+        return {
+            "probabilities": probabilities,
+            "model_name": "risultato_esatto",
+            "run_id": run_id,
+            "most_likely": top[0][0],
+        }
+
+    @classmethod
+    def _multigol_entry(cls, by_class: dict[str, float], run_id: Optional[str]) -> Optional[dict[str, Any]]:
+        if any(label not in by_class for label in cls.GOAL_MARKETS_MULTIGOL_RANGES):
+            return None
+        probabilities = {label: by_class[label] for label in cls.GOAL_MARKETS_MULTIGOL_RANGES}
+        if any(not (0.0 <= p <= 1.0) for p in probabilities.values()):
+            return None
+        return {"probabilities": probabilities, "model_name": "multigol", "run_id": run_id}
+
     @staticmethod
     def _apply_line_markets_monotonic_projection(payload: dict[str, Any], markets: list[str], lines: tuple[float, ...]) -> None:
         """Come `_apply_monotonic_projection`, generalizzata a Corners/Cards
@@ -2243,6 +2332,7 @@ class DashboardService:
         )
         if with_predictions:
             self._apply_true_1x2(predictions, db_match)
+            self._apply_goal_markets(predictions, db_match)
         if with_predictions and fixture_row.get("phase") == "finished":
             stat_home, stat_away, has_full_stats = self._resolve_final_stat_dicts(db_match)
             self._annotate_prediction_correctness(predictions, stat_home, stat_away, has_full_stats)
