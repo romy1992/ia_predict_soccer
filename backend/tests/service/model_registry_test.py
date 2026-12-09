@@ -467,6 +467,16 @@ class TestListActiveMarkets(unittest.TestCase):
             self.assertIn("goal_no_goal", registry.list_markets())
             self.assertNotIn("goal_no_goal", registry.list_active_markets())
 
+    def test_mercati_solo_dettaglio_non_sono_attivi(self):
+        # 1x2 a tre esiti, multigol e risultato esatto hanno una production ma li serve solo il dettaglio partita.
+        with tempfile.TemporaryDirectory() as tmp:
+            registry = ModelRegistry(registry_dir=tmp)
+            for market in ("1x2", "multigol", "risultato_esatto", "h2h"):
+                run = registry.register(model_path=os.path.join(tmp, f"{market}.pkl"), market=market, model_name="m")
+                registry.promote(run_id=run["run_id"], to_stage="production", actor="test")
+            self.assertEqual(registry.list_active_markets(), ["h2h"])
+            self.assertIsNotNone(registry.get_production(market="multigol"))
+
     def test_candidate_nuovo_non_riattiva_un_mercato_ritirato(self):
         with tempfile.TemporaryDirectory() as tmp:
             registry = ModelRegistry(registry_dir=tmp)

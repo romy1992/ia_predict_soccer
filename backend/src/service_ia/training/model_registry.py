@@ -22,6 +22,13 @@ _CACHE_TTL_SECONDS = 5.0
 _ROWS_LOCK = threading.Lock()
 
 
+# Mercati con un modello in production ma NON binari (3 esiti, distribuzione dei punteggi, fasce di gol): li
+# serve solo il dettaglio partita (`DashboardService._apply_true_1x2` / `_apply_goal_markets`), che legge la
+# production direttamente. Snapshot, lista del giorno, consensus e schedine lavorano su una probabilita' per
+# mercato: per loro questi mercati non sono "attivi" (altrimenti risultano "non disponibili" ovunque).
+DETAIL_ONLY_MARKETS: frozenset[str] = frozenset({"1x2", "multigol", "risultato_esatto"})
+
+
 class ModelRegistry:
     STAGES = {"candidate", "champion", "production", "retired"}
 
@@ -375,6 +382,8 @@ class ModelRegistry:
         mercati non attivi restano visibili in `list_markets()`, nello storico e in diagnostics."""
         active = []
         for market in self.list_markets():
+            if market in DETAIL_ONLY_MARKETS:
+                continue
             production = self.get_production(market=market)
             if production is None or is_archived_model_path(production.get("model_path")):
                 continue
