@@ -18,11 +18,14 @@ from sqlalchemy.exc import OperationalError, ProgrammingError
 from sqlalchemy.orm import load_only, noload, selectinload
 
 from src.ml.baselines.bookmaker_baseline import build_fixture_baseline, get_market_outcome_baseline
+from src.ml.markets.corner_model.dataset import corner_dist_prediction_row
+from src.ml.markets.corner_model.distribution import corner_matrix_markets
 from src.ml.markets.esiti_derivations import derived_markets_from_probabilities
 from src.ml.markets.goal_model.dataset import goal_dist_prediction_row
 from src.ml.markets.goal_model.derived_markets import GoalMatrixMarketModel, goal_matrix_markets
 from src.ml.markets.market_1x2 import Market1x2Expert, build_1x2_prediction_frame
 from src.ml.markets.totals.totals_market import enforce_monotonic_over_probabilities
+from src.ml.serving.feature_profiles import FEATURE_SET_CORNERS_DIST, feature_set_of_run
 from src.ml.serving.prediction_snapshot_service import PredictionSnapshotService
 from src.jobs.api_quota_state import is_quota_exhausted_today
 from src.oracle.backtest.market_backtest import _canonical_outcome_for_prediction
@@ -1778,6 +1781,62 @@ class DashboardService:
             if market not in payload:
                 payload[market] = {"probabilities": probabilities, "model_name": "goal_matrix", "run_id": run_id}
 
+    # Modello da cui si legge la matrice dei corner: la production `corners_dist_v1` della prima linea
+    # disponibile (le quattro linee hanno la stessa matrice, cambia solo la somma di celle).
+    CORNER_MATRIX_SOURCE_MARKETS = ("corners_line_9_5", "corners_line_10_5", "corners_line_8_5", "corners_line_11_5")
+
+    def _load_corner_matrix_model(self) -> Optional[tuple[Any, Optional[str]]]:
+        """(estimatore, run_id) della production `corners_dist_v1` di una linea corner; None se nessuna
+        linea ha in production un modello a distribuzione (es. un modello corner legacy)."""
+        for market in self.CORNER_MATRIX_SOURCE_MARKETS:
+            try:
+                run = self.registry.get_production(market=market)
+                if run is None or feature_set_of_run(run) != FEATURE_SET_CORNERS_DIST:
+                    continue
+                model_key = resolve_model_key(run.get("model_path"))
+                if not model_key:
+                    continue
+                estimator = self._snapshot_service._load_model(model_key)
+            except Exception:
+                continue
+            if hasattr(estimator, "predict_matrix"):
+                return estimator, run.get("run_id")
+        return None
+
+    def _apply_corner_markets(self, payload: dict[str, Any], db_match: Optional[Match]) -> None:
+        """Corner per squadra e handicap corner (`corner_matrix_markets`) dalla matrice congiunta del
+        modello `corners_dist_v1` in production: stessa matrice delle linee `corners_line_*`, quindi
+        coerenti per costruzione. Come `_apply_goal_markets`: SOLO nel dettaglio match, mai persistiti,
+        mai sovrascritti; se manca il modello o la riga la chiave non c'e' e nessuna eccezione arriva
+        al client."""
+        if db_match is None:
+            return
+        loaded = self._load_corner_matrix_model()
+        if loaded is None:
+            return
+        try:
+            match_dict = convert_orm_match_to_dict([db_match])[0]
+            row = corner_dist_prediction_row(match_dict)
+        except Exception:
+            return
+        if not row:
+            return
+        X = pd.DataFrame([row]).replace([np.inf, -np.inf], np.nan).fillna(0)
+        X = X.drop(columns=["market", "id_fixture", "season", "league", "prediction_at"], errors="ignore")
+        self._apply_corner_matrix_markets(payload, X, *loaded)
+
+    @staticmethod
+    def _apply_corner_matrix_markets(payload: dict[str, Any], X: pd.DataFrame, estimator: Any, run_id: Optional[str]) -> None:
+        try:
+            mat = np.asarray(estimator.predict_matrix(X), dtype=float)[0]
+        except Exception:
+            return
+        if mat.ndim != 2 or not np.isfinite(mat).all() or abs(float(mat.sum()) - 1.0) > 1e-6:
+            return
+        for market, probabilities in corner_matrix_markets(mat).items():
+            if market not in payload:
+                payload[market] = {"probabilities": probabilities, "model_name": "corner_matrix", "run_id": run_id}
+
     @classmethod
     def _exact_score_entry(cls, by_class: dict[str, float], run_id: Optional[str]) -> Optional[dict[str, Any]]:
         scores = {k: v for k, v in by_class.items() if k.lower() != "altro"}
@@ -2355,6 +2414,7 @@ class DashboardService:
         if with_predictions:
             self._apply_true_1x2(predictions, db_match)
             self._apply_goal_markets(predictions, db_match)
+            self._apply_corner_markets(predictions, db_match)
         if with_predictions and fixture_row.get("phase") == "finished":
             stat_home, stat_away, has_full_stats = self._resolve_final_stat_dicts(db_match)
             self._annotate_prediction_correctness(predictions, stat_home, stat_away, has_full_stats)
