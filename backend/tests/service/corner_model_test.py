@@ -236,6 +236,16 @@ class TestStorico(unittest.TestCase):
         replayed = self.history.features(ghost)
         np.testing.assert_allclose(recorded[["rt_lam_h", "rt_lam_a"]].to_numpy(), replayed[["rt_lam_h", "rt_lam_a"]].to_numpy())
 
+    def test_replay_memorizzato_per_data(self):
+        history = CornerHistory(self.raw)
+        ghost = self.raw.iloc[[225]].assign(id_fixture=-78)
+        with mock.patch.object(CornerHistory, "_replay", wraps=CornerHistory._replay) as replay:
+            first = history.features(ghost)
+            second = history.features(ghost.assign(id_fixture=-79))
+        self.assertEqual(replay.call_count, 1)
+        pd.testing.assert_frame_equal(first.drop(columns="id_fixture", errors="ignore"),
+                                      second.drop(columns="id_fixture", errors="ignore"))
+
     def test_squadra_senza_storico_e_data_mancante(self):
         target = pd.DataFrame({"id_fixture": [1, 2], "date": [pd.Timestamp("2030-01-01T15:00:00Z"), None],
                                "home": [999, 1], "away": [998, 2], "league": [777, 135]})

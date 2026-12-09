@@ -35,6 +35,7 @@ RATING_ETA = 0.02
 RATING_DECAY = 0.002
 RATING_PRIOR = (5.3, 4.5, 50.0)  # media corner casa, trasferta, peso del prior
 RATING_MAX_WEIGHT = 2000.0
+REPLAY_CACHE_SIZE = 64  # stati di rating ricostruiti per data (partite non nello storico ma con partite successive)
 
 HISTORY_COLUMNS = ["id_fixture", "date", "league", "home", "away", "ch", "ca"]
 FORM_COLUMNS = [
@@ -97,6 +98,8 @@ class CornerHistory:
         self._alpha = 1.0 - np.exp(-np.log(2.0) / EWM_HALFLIFE)
         dates = _ns(df["date"]) if len(df) else np.array([], dtype="int64")
         self.last_date = int(dates.max()) if len(dates) else None
+        self._dates = dates
+        self._replay_states: dict[int, Any] = {}
         long = pd.DataFrame({
             "team": np.concatenate([df["home"].to_numpy(), df["away"].to_numpy()]),
             "date": np.concatenate([dates, dates]),
@@ -167,7 +170,6 @@ class CornerHistory:
 
     def _ratings(self, fixtures: pd.DataFrame, stamps: np.ndarray) -> np.ndarray:
         out = np.full((len(fixtures), 2), np.nan)
-        states: dict[int, Any] = {}
         for r, (fx, home, away, ts) in enumerate(zip(fixtures["id_fixture"], fixtures["home"], fixtures["away"], stamps)):
             if ts < 0:  # data mancante
                 continue
@@ -178,10 +180,13 @@ class CornerHistory:
             if self.last_date is None or ts > self.last_date:
                 state = self._final_state
             else:  # partita non nello storico ma con partite successive: replay fino alla sua data
-                if ts not in states:
-                    dates = _ns(self.frame["date"])
-                    states[ts] = self._replay(self.frame, dates, until=ts)[1]
-                state = states[ts]
+                # (~0,3 s sullo storico intero): memorizzato per data, l'oggetto vive nella cache di modulo
+                state = self._replay_states.get(int(ts))
+                if state is None:
+                    state = self._replay(self.frame, self._dates, until=int(ts))[1]
+                    if len(self._replay_states) >= REPLAY_CACHE_SIZE:
+                        self._replay_states.clear()
+                    self._replay_states[int(ts)] = state
             out[r] = self._rating_from_state(state, home, away)
         return out
 
