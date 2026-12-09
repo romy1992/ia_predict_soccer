@@ -1,0 +1,234 @@
+{
+  "run_id": "1x2_20261208T224632401699Z",
+  "created_at": "2026-12-08T22:46:32.401699+00:00",
+  "market": "1x2",
+  "model_name": "market_logit",
+  "model_path": "best_models/1x2_champion_20261208T224632.pkl",
+  "metrics": {
+    "selection_score": 0.6053817497517469,
+    "f1_weighted": 0.46266466456103394,
+    "classification": {
+      "status": "ok",
+      "sample_size": 8375,
+      "labels": [
+        "HOME",
+        "DRAW",
+        "AWAY"
+      ],
+      "accuracy": 0.538865671641791,
+      "majority_accuracy": 0.43665671641791043,
+      "confusion_matrix": {
+        "labels": [
+          "HOME",
+          "DRAW",
+          "AWAY"
+        ],
+        "matrix": [
+          [
+            3004,
+            36,
+            617
+          ],
+          [
+            1382,
+            33,
+            748
+          ],
+          [
+            1060,
+            19,
+            1476
+          ]
+        ]
+      },
+      "per_class": {
+        "HOME": {
+          "precision": 0.5515975027543151,
+          "recall": 0.821438337435056,
+          "f1": 0.6600021970778864,
+          "support": 3657
+        },
+        "DRAW": {
+          "precision": 0.375,
+          "recall": 0.015256588072122053,
+          "f1": 0.029320302087960905,
+          "support": 2163
+        },
+        "AWAY": {
+          "precision": 0.5195353748680043,
+          "recall": 0.5776908023483366,
+          "f1": 0.5470719051148999,
+          "support": 2555
+        }
+      },
+      "macro": {
+        "precision": 0.4820442925407731,
+        "recall": 0.47146190928517157,
+        "f1": 0.4121314680935824,
+        "support": 8375
+      },
+      "weighted": {
+        "precision": 0.49620656123704854,
+        "recall": 0.538865671641791,
+        "f1": 0.46266466456103394,
+        "support": 8375
+      }
+    },
+    "pre_log_loss": null,
+    "post_log_loss": null,
+    "pre_brier": null,
+    "post_brier": null
+  },
+  "feature_names": [
+    "odds_count",
+    "odds_mean",
+    "odds_std",
+    "odds_min",
+    "odds_max",
+    "odds_slot_1",
+    "odds_slot_2",
+    "odds_slot_3",
+    "odds_slot_4",
+    "odds_slot_5",
+    "odds_slot_6",
+    "odds_slot_7",
+    "odds_slot_8",
+    "odds_slot_9",
+    "odds_slot_10",
+    "odds_count_home",
+    "odds_mean_home",
+    "odds_std_home",
+    "odds_min_home",
+    "odds_max_home",
+    "implied_prob_home",
+    "odds_count_draw",
+    "odds_mean_draw",
+    "odds_std_draw",
+    "odds_min_draw",
+    "odds_max_draw",
+    "implied_prob_draw",
+    "odds_count_away",
+    "odds_mean_away",
+    "odds_std_away",
+    "odds_min_away",
+    "odds_max_away",
+    "implied_prob_away",
+    "overround",
+    "prob_norm_home",
+    "prob_norm_draw",
+    "prob_norm_away",
+    "mean_ball_possession_home_stat",
+    "mean_ball_possession_away_stat",
+    "mean_ball_possession_diff_stat",
+    "mean_blocked_shots_home_stat",
+    "mean_blocked_shots_away_stat",
+    "mean_blocked_shots_diff_stat",
+    "mean_corner_kicks_home_stat",
+    "mean_corner_kicks_away_stat",
+    "mean_corner_kicks_diff_stat",
+    "mean_fouls_home_stat",
+    "mean_fouls_away_stat",
+    "mean_fouls_diff_stat",
+    "mean_goalkeeper_saves_home_stat",
+    "mean_goalkeeper_saves_away_stat",
+    "mean_goalkeeper_saves_diff_stat",
+    "mean_offsides_home_stat",
+    "mean_offsides_away_stat",
+    "mean_offsides_diff_stat",
+    "mean_passes_home_stat",
+    "mean_passes_away_stat",
+    "mean_passes_diff_stat",
+    "mean_passes_accurate_home_stat",
+    "mean_passes_accurate_away_stat",
+    "mean_passes_accurate_diff_stat",
+    "mean_red_cards_home_stat",
+    "mean_red_cards_away_stat",
+    "mean_red_cards_diff_stat",
+    "mean_shots_insidebox_home_stat",
+    "mean_shots_insidebox_away_stat",
+    "mean_shots_insidebox_diff_stat",
+    "mean_shots_off_goal_home_stat",
+    "mean_shots_off_goal_away_stat",
+    "mean_shots_off_goal_diff_stat",
+    "mean_shots_on_goal_home_stat",
+    "mean_shots_on_goal_away_stat",
+    "mean_shots_on_goal_diff_stat",
+    "mean_shots_outsidebox_home_stat",
+    "mean_shots_outsidebox_away_stat",
+    "mean_shots_outsidebox_diff_stat",
+    "mean_total_shots_home_stat",
+    "mean_total_shots_away_stat",
+    "mean_total_shots_diff_stat",
+    "mean_total_passes_home_stat",
+    "mean_total_passes_away_stat",
+    "mean_total_passes_diff_stat",
+    "mean_yellow_cards_home_stat",
+    "mean_yellow_cards_away_stat",
+    "mean_yellow_cards_diff_stat",
+    "mean_expected_goals_home_stat",
+    "mean_expected_goals_away_stat",
+    "mean_expected_goals_diff_stat",
+    "mean_goals_prevented_home_stat",
+    "mean_goals_prevented_away_stat",
+    "mean_goals_prevented_diff_stat"
+  ],
+  "params": {},
+  "extra": {
+    "classification_type": "multiclass",
+    "classes": [
+      "HOME",
+      "DRAW",
+      "AWAY"
+    ],
+    "calibration": {
+      "enabled": false,
+      "error": "calibrazione disattivata"
+    },
+    "bookmaker_baseline": {
+      "available_rows": 16759,
+      "mean_overround": 0.04763733245619251,
+      "sample": {
+        "market": "h2h",
+        "is_exclusive": true,
+        "sum_implied_raw": 1.0309405787875012,
+        "overround": 0.030940578787501227,
+        "sum_fair_probability": 1.0,
+        "outcomes": [
+          {
+            "outcome": "Away",
+            "avg_odd": 4.38,
+            "implied_raw": 0.22831050228310504,
+            "bookmakers": 3,
+            "fair_probability": 0.2214584496728445
+          },
+          {
+            "outcome": "Draw",
+            "avg_odd": 3.76,
+            "implied_raw": 0.26595744680851063,
+            "bookmakers": 3,
+            "fair_probability": 0.2579755344593242
+          },
+          {
+            "outcome": "Home",
+            "avg_odd": 1.8633333333333333,
+            "implied_raw": 0.5366726296958855,
+            "bookmakers": 3,
+            "fair_probability": 0.5205660158678312
+          }
+        ]
+      }
+    },
+    "model_family": "market_logit",
+    "rows": 16759
+  },
+  "dataset_version": "dataset:unspecified",
+  "feature_version": "features:91:94f552dfbf9b",
+  "windows": {
+    "train": null,
+    "validation": null,
+    "test": null
+  },
+  "git_sha": "98509dc",
+  "stage": "candidate",
+  "metadata_path": "best_models/registry/runs/1x2_20261208T224632401699Z.json"
+}

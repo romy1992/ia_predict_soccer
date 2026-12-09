@@ -1,0 +1,1271 @@
+{
+  "run_id": "h2h_20261208T224505460841Z",
+  "created_at": "2026-12-08T22:45:05.460841+00:00",
+  "market": "h2h",
+  "model_name": "market_logit",
+  "model_path": "best_models/h2h/h2h_champion_20261208T224505.pkl",
+  "metrics": {
+    "selection_metric": "composite_probability_score",
+    "selection_score": 0.7275662305734323,
+    "best_cv_f1": 0.6639883491468914,
+    "log_loss": 0.5970613704178095,
+    "brier": 0.2058607853035498,
+    "ece": 0.010056876732364627,
+    "auc": 0.7324413657323909,
+    "calibration_enabled": false,
+    "calibration_method": "nessuna",
+    "pre_calibration_log_loss": null,
+    "post_calibration_log_loss": null,
+    "pre_calibration_brier": null,
+    "post_calibration_brier": null,
+    "post_calibration_log_loss_clipped": null,
+    "post_calibration_brier_clipped": null,
+    "prob_clip": 0.02,
+    "feature_set": "from_1x2_logit_v1",
+    "model_family": "market_logit",
+    "promotion_cv": "temporal",
+    "same_fold_gate": {
+      "cv": "temporal",
+      "n_folds": 5,
+      "rows_evaluated": 8393,
+      "production_run_id": "h2h_20261208T224336876358Z",
+      "candidate": {
+        "pooled": {
+          "log_loss": 0.5970633510201134,
+          "brier": 0.2058608314411479,
+          "ece": 0.010058833945117654,
+          "auc": 0.7324413657323909,
+          "sample_size": 8393
+        },
+        "per_fold": [
+          {
+            "log_loss": 0.6028713393564457,
+            "brier": 0.20848017375391104,
+            "ece": 0.02004125473294281,
+            "auc": 0.7266865272953553,
+            "sample_size": 1678,
+            "fold": 0
+          },
+          {
+            "log_loss": 0.5939579777131446,
+            "brier": 0.2046182798143429,
+            "ece": 0.022550449429245414,
+            "auc": 0.733747925344371,
+            "sample_size": 1675,
+            "fold": 1
+          },
+          {
+            "log_loss": 0.5924613049832567,
+            "brier": 0.20410767461920773,
+            "ece": 0.018649104240392858,
+            "auc": 0.7347994233111359,
+            "sample_size": 1675,
+            "fold": 2
+          },
+          {
+            "log_loss": 0.5982485136367719,
+            "brier": 0.20614088410118772,
+            "ece": 0.028004663082608662,
+            "auc": 0.735097062856318,
+            "sample_size": 1675,
+            "fold": 3
+          },
+          {
+            "log_loss": 0.5977609697122076,
+            "brier": 0.20595164034367155,
+            "ece": 0.02356412627425017,
+            "auc": 0.7335069038229468,
+            "sample_size": 1690,
+            "fold": 4
+          }
+        ],
+        "classification": {
+          "status": "ok",
+          "sample_size": 8393,
+          "positive_rate": 0.43715000595734543,
+          "majority_accuracy": 0.5628499940426546,
+          "thresholds": {
+            "standard": {
+              "threshold": 0.5,
+              "accuracy": 0.6716311211724055,
+              "confusion_matrix": {
+                "tn": 3759,
+                "fp": 965,
+                "fn": 1791,
+                "tp": 1878
+              },
+              "class0": {
+                "precision": 0.6772972972972973,
+                "recall": 0.7957239627434378,
+                "f1": 0.7317500486665369,
+                "support": 4724
+              },
+              "class1": {
+                "precision": 0.6605698206120295,
+                "recall": 0.5118560915780866,
+                "f1": 0.5767813267813268,
+                "support": 3669
+              },
+              "weighted": {
+                "precision": 0.6699848807646811,
+                "recall": 0.6716311211724055,
+                "f1": 0.6640054709712151
+              }
+            },
+            "base_rate": {
+              "threshold": 0.44705034228908985,
+              "accuracy": 0.6675801262957226,
+              "confusion_matrix": {
+                "tn": 3329,
+                "fp": 1395,
+                "fn": 1395,
+                "tp": 2274
+              },
+              "class0": {
+                "precision": 0.7046994072819645,
+                "recall": 0.7046994072819645,
+                "f1": 0.7046994072819645,
+                "support": 4724
+              },
+              "class1": {
+                "precision": 0.6197874080130826,
+                "recall": 0.6197874080130826,
+                "f1": 0.6197874080130826,
+                "support": 3669
+              },
+              "weighted": {
+                "precision": 0.6675801262957226,
+                "recall": 0.6675801262957226,
+                "f1": 0.6675801262957226
+              }
+            },
+            "best_f1": {
+              "threshold": 0.3319721433778048,
+              "accuracy": 0.6223043012033838,
+              "confusion_matrix": {
+                "tn": 2120,
+                "fp": 2604,
+                "fn": 566,
+                "tp": 3103
+              },
+              "class0": {
+                "precision": 0.7892777364110201,
+                "recall": 0.4487722269263336,
+                "f1": 0.5721997300944669,
+                "support": 4724
+              },
+              "class1": {
+                "precision": 0.5437182407569652,
+                "recall": 0.8457345325701826,
+                "f1": 0.6619027303754266,
+                "support": 3669
+              },
+              "weighted": {
+                "precision": 0.6819314014229673,
+                "recall": 0.6223043012033838,
+                "f1": 0.6114133972016802
+              }
+            },
+            "youden": {
+              "threshold": 0.38552629615533884,
+              "accuracy": 0.6560228762063625,
+              "confusion_matrix": {
+                "tn": 2733,
+                "fp": 1991,
+                "fn": 896,
+                "tp": 2773
+              },
+              "class0": {
+                "precision": 0.7531000275558005,
+                "recall": 0.5785351397121083,
+                "f1": 0.6543756734107506,
+                "support": 4724
+              },
+              "class1": {
+                "precision": 0.5820738874895046,
+                "recall": 0.7557917688743527,
+                "f1": 0.6576544527451678,
+                "support": 3669
+              },
+              "weighted": {
+                "precision": 0.6783359494069574,
+                "recall": 0.6560228762063625,
+                "f1": 0.6558089918163238
+              }
+            }
+          },
+          "lift": {
+            "top_1pct": {
+              "n": 83,
+              "event_rate": 0.9156626506024096,
+              "lift": 2.094618867949311
+            },
+            "top_5pct": {
+              "n": 419,
+              "event_rate": 0.8663484486873508,
+              "lift": 1.981810446942746
+            },
+            "top_10pct": {
+              "n": 839,
+              "event_rate": 0.8021454112038141,
+              "lift": 1.8349431551468005
+            },
+            "top_20pct": {
+              "n": 1678,
+              "event_rate": 0.7377830750893921,
+              "lift": 1.6877114606773693
+            }
+          }
+        }
+      },
+      "production": {
+        "pooled": {
+          "log_loss": 0.6019627362652145,
+          "brier": 0.20656558831321803,
+          "ece": 0.00803334380340464,
+          "auc": 0.730996553497978,
+          "sample_size": 8393
+        },
+        "classification": {
+          "status": "ok",
+          "sample_size": 8393,
+          "positive_rate": 0.43715000595734543,
+          "majority_accuracy": 0.5628499940426546,
+          "thresholds": {
+            "standard": {
+              "threshold": 0.5,
+              "accuracy": 0.6715119742642679,
+              "confusion_matrix": {
+                "tn": 3713,
+                "fp": 1011,
+                "fn": 1746,
+                "tp": 1923
+              },
+              "class0": {
+                "precision": 0.6801612016852904,
+                "recall": 0.7859864521591872,
+                "f1": 0.7292546400864185,
+                "support": 4724
+              },
+              "class1": {
+                "precision": 0.6554192229038854,
+                "recall": 0.5241210139002453,
+                "f1": 0.5824625170377101,
+                "support": 3669
+              },
+              "weighted": {
+                "precision": 0.6693452455136027,
+                "recall": 0.6715119742642679,
+                "f1": 0.6650844626211843
+              }
+            },
+            "base_rate": {
+              "threshold": 0.44689083759173975,
+              "accuracy": 0.6671035386631717,
+              "confusion_matrix": {
+                "tn": 3324,
+                "fp": 1400,
+                "fn": 1394,
+                "tp": 2275
+              },
+              "class0": {
+                "precision": 0.7045358202628232,
+                "recall": 0.7036409822184589,
+                "f1": 0.7040881169243804,
+                "support": 4724
+              },
+              "class1": {
+                "precision": 0.6190476190476191,
+                "recall": 0.6200599618424639,
+                "f1": 0.6195533769063181,
+                "support": 3669
+              },
+              "weighted": {
+                "precision": 0.667164652592314,
+                "recall": 0.6671035386631717,
+                "f1": 0.6671337548218819
+              }
+            },
+            "best_f1": {
+              "threshold": 0.3789407641143752,
+              "accuracy": 0.6493506493506493,
+              "confusion_matrix": {
+                "tn": 2565,
+                "fp": 2159,
+                "fn": 784,
+                "tp": 2885
+              },
+              "class0": {
+                "precision": 0.7659002687369364,
+                "recall": 0.5429720575783235,
+                "f1": 0.6354515050167224,
+                "support": 4724
+              },
+              "class1": {
+                "precision": 0.5719666931007137,
+                "recall": 0.7863177977650586,
+                "f1": 0.6622288534373924,
+                "support": 3669
+              },
+              "weighted": {
+                "precision": 0.6811222049922323,
+                "recall": 0.6493506493506493,
+                "f1": 0.6471572230383402
+              }
+            },
+            "youden": {
+              "threshold": 0.4139875680768836,
+              "accuracy": 0.6641248659597283,
+              "confusion_matrix": {
+                "tn": 3007,
+                "fp": 1717,
+                "fn": 1102,
+                "tp": 2567
+              },
+              "class0": {
+                "precision": 0.7318082258457046,
+                "recall": 0.63653683319221,
+                "f1": 0.6808558813540133,
+                "support": 4724
+              },
+              "class1": {
+                "precision": 0.5992063492063492,
+                "recall": 0.6996456800218043,
+                "f1": 0.6455425625550106,
+                "support": 3669
+              },
+              "weighted": {
+                "precision": 0.6738413146828551,
+                "recall": 0.6641248659597283,
+                "f1": 0.6654186638306556
+              }
+            }
+          },
+          "lift": {
+            "top_1pct": {
+              "n": 83,
+              "event_rate": 0.9397590361445783,
+              "lift": 2.1497404171058725
+            },
+            "top_5pct": {
+              "n": 419,
+              "event_rate": 0.8520286396181385,
+              "lift": 1.949053249472618
+            },
+            "top_10pct": {
+              "n": 839,
+              "event_rate": 0.7926102502979738,
+              "lift": 1.8131310522624404
+            },
+            "top_20pct": {
+              "n": 1678,
+              "event_rate": 0.731227651966627,
+              "lift": 1.6727156399443717
+            }
+          }
+        },
+        "per_fold": [
+          {
+            "log_loss": 0.6042308972925956,
+            "brier": 0.20888158868115356,
+            "ece": 0.01662100207791285,
+            "auc": 0.7252273348163759,
+            "sample_size": 1678,
+            "fold": 0
+          },
+          {
+            "log_loss": 0.5978612858705874,
+            "brier": 0.2063617258205932,
+            "ece": 0.015814470096854313,
+            "auc": 0.7294976063342761,
+            "sample_size": 1675,
+            "fold": 1
+          },
+          {
+            "log_loss": 0.5956031412895009,
+            "brier": 0.20538717210335994,
+            "ece": 0.011525097733454347,
+            "auc": 0.7345567140361535,
+            "sample_size": 1675,
+            "fold": 2
+          },
+          {
+            "log_loss": 0.5988860092215653,
+            "brier": 0.20636124048158655,
+            "ece": 0.03011230078861248,
+            "auc": 0.734702316518727,
+            "sample_size": 1675,
+            "fold": 3
+          },
+          {
+            "log_loss": 0.6131282951939052,
+            "brier": 0.2058385769683931,
+            "ece": 0.012558197438555943,
+            "auc": 0.7346030638594759,
+            "sample_size": 1690,
+            "fold": 4
+          }
+        ]
+      },
+      "market": {
+        "rows": 8393,
+        "coverage": 1.0,
+        "market": {
+          "log_loss": 0.5986126991457091,
+          "brier": 0.20635847108932856,
+          "ece": 0.024323966215990537,
+          "auc": 0.732497734295326,
+          "sample_size": 8393
+        },
+        "candidate": {
+          "log_loss": 0.5970633510201134,
+          "brier": 0.2058608314411479,
+          "ece": 0.010058833945117654,
+          "auc": 0.7324413657323909,
+          "sample_size": 8393
+        },
+        "production": {
+          "log_loss": 0.6019627362652145,
+          "brier": 0.20656558831321803,
+          "ece": 0.00803334380340464,
+          "auc": 0.730996553497978,
+          "sample_size": 8393
+        },
+        "candidate_beats_market_log_loss": true
+      },
+      "market_comparison_reason": null,
+      "delta_vs_production": {
+        "log_loss": -0.004899385245101029,
+        "brier": -0.0007047568720701392,
+        "ece": 0.002025490141713014
+      },
+      "folds_candidate_better_log_loss": "5/5",
+      "passed": true,
+      "reasons": []
+    },
+    "classification": {
+      "status": "ok",
+      "sample_size": 8393,
+      "positive_rate": 0.43715000595734543,
+      "majority_accuracy": 0.5628499940426546,
+      "thresholds": {
+        "standard": {
+          "threshold": 0.5,
+          "accuracy": 0.6716311211724055,
+          "confusion_matrix": {
+            "tn": 3759,
+            "fp": 965,
+            "fn": 1791,
+            "tp": 1878
+          },
+          "class0": {
+            "precision": 0.6772972972972973,
+            "recall": 0.7957239627434378,
+            "f1": 0.7317500486665369,
+            "support": 4724
+          },
+          "class1": {
+            "precision": 0.6605698206120295,
+            "recall": 0.5118560915780866,
+            "f1": 0.5767813267813268,
+            "support": 3669
+          },
+          "weighted": {
+            "precision": 0.6699848807646811,
+            "recall": 0.6716311211724055,
+            "f1": 0.6640054709712151
+          }
+        },
+        "base_rate": {
+          "threshold": 0.44705034228908985,
+          "accuracy": 0.6675801262957226,
+          "confusion_matrix": {
+            "tn": 3329,
+            "fp": 1395,
+            "fn": 1395,
+            "tp": 2274
+          },
+          "class0": {
+            "precision": 0.7046994072819645,
+            "recall": 0.7046994072819645,
+            "f1": 0.7046994072819645,
+            "support": 4724
+          },
+          "class1": {
+            "precision": 0.6197874080130826,
+            "recall": 0.6197874080130826,
+            "f1": 0.6197874080130826,
+            "support": 3669
+          },
+          "weighted": {
+            "precision": 0.6675801262957226,
+            "recall": 0.6675801262957226,
+            "f1": 0.6675801262957226
+          }
+        },
+        "best_f1": {
+          "threshold": 0.3319721433778048,
+          "accuracy": 0.6223043012033838,
+          "confusion_matrix": {
+            "tn": 2120,
+            "fp": 2604,
+            "fn": 566,
+            "tp": 3103
+          },
+          "class0": {
+            "precision": 0.7892777364110201,
+            "recall": 0.4487722269263336,
+            "f1": 0.5721997300944669,
+            "support": 4724
+          },
+          "class1": {
+            "precision": 0.5437182407569652,
+            "recall": 0.8457345325701826,
+            "f1": 0.6619027303754266,
+            "support": 3669
+          },
+          "weighted": {
+            "precision": 0.6819314014229673,
+            "recall": 0.6223043012033838,
+            "f1": 0.6114133972016802
+          }
+        },
+        "youden": {
+          "threshold": 0.38552629615533884,
+          "accuracy": 0.6560228762063625,
+          "confusion_matrix": {
+            "tn": 2733,
+            "fp": 1991,
+            "fn": 896,
+            "tp": 2773
+          },
+          "class0": {
+            "precision": 0.7531000275558005,
+            "recall": 0.5785351397121083,
+            "f1": 0.6543756734107506,
+            "support": 4724
+          },
+          "class1": {
+            "precision": 0.5820738874895046,
+            "recall": 0.7557917688743527,
+            "f1": 0.6576544527451678,
+            "support": 3669
+          },
+          "weighted": {
+            "precision": 0.6783359494069574,
+            "recall": 0.6560228762063625,
+            "f1": 0.6558089918163238
+          }
+        }
+      },
+      "lift": {
+        "top_1pct": {
+          "n": 83,
+          "event_rate": 0.9156626506024096,
+          "lift": 2.094618867949311
+        },
+        "top_5pct": {
+          "n": 419,
+          "event_rate": 0.8663484486873508,
+          "lift": 1.981810446942746
+        },
+        "top_10pct": {
+          "n": 839,
+          "event_rate": 0.8021454112038141,
+          "lift": 1.8349431551468005
+        },
+        "top_20pct": {
+          "n": 1678,
+          "event_rate": 0.7377830750893921,
+          "lift": 1.6877114606773693
+        }
+      }
+    },
+    "rows": 16759,
+    "selected_features_count": 91
+  },
+  "feature_names": [
+    "odds_count",
+    "odds_mean",
+    "odds_std",
+    "odds_min",
+    "odds_max",
+    "odds_slot_1",
+    "odds_slot_2",
+    "odds_slot_3",
+    "odds_slot_4",
+    "odds_slot_5",
+    "odds_slot_6",
+    "odds_slot_7",
+    "odds_slot_8",
+    "odds_slot_9",
+    "odds_slot_10",
+    "odds_count_home",
+    "odds_mean_home",
+    "odds_std_home",
+    "odds_min_home",
+    "odds_max_home",
+    "implied_prob_home",
+    "odds_count_draw",
+    "odds_mean_draw",
+    "odds_std_draw",
+    "odds_min_draw",
+    "odds_max_draw",
+    "implied_prob_draw",
+    "odds_count_away",
+    "odds_mean_away",
+    "odds_std_away",
+    "odds_min_away",
+    "odds_max_away",
+    "implied_prob_away",
+    "overround",
+    "prob_norm_home",
+    "prob_norm_draw",
+    "prob_norm_away",
+    "mean_ball_possession_home_stat",
+    "mean_ball_possession_away_stat",
+    "mean_ball_possession_diff_stat",
+    "mean_blocked_shots_home_stat",
+    "mean_blocked_shots_away_stat",
+    "mean_blocked_shots_diff_stat",
+    "mean_corner_kicks_home_stat",
+    "mean_corner_kicks_away_stat",
+    "mean_corner_kicks_diff_stat",
+    "mean_fouls_home_stat",
+    "mean_fouls_away_stat",
+    "mean_fouls_diff_stat",
+    "mean_goalkeeper_saves_home_stat",
+    "mean_goalkeeper_saves_away_stat",
+    "mean_goalkeeper_saves_diff_stat",
+    "mean_offsides_home_stat",
+    "mean_offsides_away_stat",
+    "mean_offsides_diff_stat",
+    "mean_passes_home_stat",
+    "mean_passes_away_stat",
+    "mean_passes_diff_stat",
+    "mean_passes_accurate_home_stat",
+    "mean_passes_accurate_away_stat",
+    "mean_passes_accurate_diff_stat",
+    "mean_red_cards_home_stat",
+    "mean_red_cards_away_stat",
+    "mean_red_cards_diff_stat",
+    "mean_shots_insidebox_home_stat",
+    "mean_shots_insidebox_away_stat",
+    "mean_shots_insidebox_diff_stat",
+    "mean_shots_off_goal_home_stat",
+    "mean_shots_off_goal_away_stat",
+    "mean_shots_off_goal_diff_stat",
+    "mean_shots_on_goal_home_stat",
+    "mean_shots_on_goal_away_stat",
+    "mean_shots_on_goal_diff_stat",
+    "mean_shots_outsidebox_home_stat",
+    "mean_shots_outsidebox_away_stat",
+    "mean_shots_outsidebox_diff_stat",
+    "mean_total_shots_home_stat",
+    "mean_total_shots_away_stat",
+    "mean_total_shots_diff_stat",
+    "mean_total_passes_home_stat",
+    "mean_total_passes_away_stat",
+    "mean_total_passes_diff_stat",
+    "mean_yellow_cards_home_stat",
+    "mean_yellow_cards_away_stat",
+    "mean_yellow_cards_diff_stat",
+    "mean_expected_goals_home_stat",
+    "mean_expected_goals_away_stat",
+    "mean_expected_goals_diff_stat",
+    "mean_goals_prevented_home_stat",
+    "mean_goals_prevented_away_stat",
+    "mean_goals_prevented_diff_stat"
+  ],
+  "params": {},
+  "extra": {
+    "selected_features": [
+      "odds_count",
+      "odds_mean",
+      "odds_std",
+      "odds_min",
+      "odds_max",
+      "odds_slot_1",
+      "odds_slot_2",
+      "odds_slot_3",
+      "odds_slot_4",
+      "odds_slot_5",
+      "odds_slot_6",
+      "odds_slot_7",
+      "odds_slot_8",
+      "odds_slot_9",
+      "odds_slot_10",
+      "odds_count_home",
+      "odds_mean_home",
+      "odds_std_home",
+      "odds_min_home",
+      "odds_max_home",
+      "implied_prob_home",
+      "odds_count_draw",
+      "odds_mean_draw",
+      "odds_std_draw",
+      "odds_min_draw",
+      "odds_max_draw",
+      "implied_prob_draw",
+      "odds_count_away",
+      "odds_mean_away",
+      "odds_std_away",
+      "odds_min_away",
+      "odds_max_away",
+      "implied_prob_away",
+      "overround",
+      "prob_norm_home",
+      "prob_norm_draw",
+      "prob_norm_away",
+      "mean_ball_possession_home_stat",
+      "mean_ball_possession_away_stat",
+      "mean_ball_possession_diff_stat",
+      "mean_blocked_shots_home_stat",
+      "mean_blocked_shots_away_stat",
+      "mean_blocked_shots_diff_stat",
+      "mean_corner_kicks_home_stat",
+      "mean_corner_kicks_away_stat",
+      "mean_corner_kicks_diff_stat",
+      "mean_fouls_home_stat",
+      "mean_fouls_away_stat",
+      "mean_fouls_diff_stat",
+      "mean_goalkeeper_saves_home_stat",
+      "mean_goalkeeper_saves_away_stat",
+      "mean_goalkeeper_saves_diff_stat",
+      "mean_offsides_home_stat",
+      "mean_offsides_away_stat",
+      "mean_offsides_diff_stat",
+      "mean_passes_home_stat",
+      "mean_passes_away_stat",
+      "mean_passes_diff_stat",
+      "mean_passes_accurate_home_stat",
+      "mean_passes_accurate_away_stat",
+      "mean_passes_accurate_diff_stat",
+      "mean_red_cards_home_stat",
+      "mean_red_cards_away_stat",
+      "mean_red_cards_diff_stat",
+      "mean_shots_insidebox_home_stat",
+      "mean_shots_insidebox_away_stat",
+      "mean_shots_insidebox_diff_stat",
+      "mean_shots_off_goal_home_stat",
+      "mean_shots_off_goal_away_stat",
+      "mean_shots_off_goal_diff_stat",
+      "mean_shots_on_goal_home_stat",
+      "mean_shots_on_goal_away_stat",
+      "mean_shots_on_goal_diff_stat",
+      "mean_shots_outsidebox_home_stat",
+      "mean_shots_outsidebox_away_stat",
+      "mean_shots_outsidebox_diff_stat",
+      "mean_total_shots_home_stat",
+      "mean_total_shots_away_stat",
+      "mean_total_shots_diff_stat",
+      "mean_total_passes_home_stat",
+      "mean_total_passes_away_stat",
+      "mean_total_passes_diff_stat",
+      "mean_yellow_cards_home_stat",
+      "mean_yellow_cards_away_stat",
+      "mean_yellow_cards_diff_stat",
+      "mean_expected_goals_home_stat",
+      "mean_expected_goals_away_stat",
+      "mean_expected_goals_diff_stat",
+      "mean_goals_prevented_home_stat",
+      "mean_goals_prevented_away_stat",
+      "mean_goals_prevented_diff_stat"
+    ],
+    "selection_method": "kbest",
+    "selection_in_pipeline": true,
+    "grouped_metrics": [
+      {
+        "market": "h2h",
+        "season": 2023,
+        "league": 135,
+        "sample_size": 309,
+        "log_loss": 0.5990723195736074,
+        "brier": 0.2059757930234707,
+        "ece": 0.041991162532516314,
+        "auc": 0.7334948516050879
+      },
+      {
+        "market": "h2h",
+        "season": 2023,
+        "league": 136,
+        "sample_size": 195,
+        "log_loss": 0.6464827614801779,
+        "brier": 0.2274821716181407,
+        "ece": 0.03860790209696073,
+        "auc": 0.6491343414420337
+      },
+      {
+        "market": "h2h",
+        "season": 2023,
+        "league": 140,
+        "sample_size": 291,
+        "log_loss": 0.5810078266841036,
+        "brier": 0.19798210315488568,
+        "ece": 0.06318525660532864,
+        "auc": 0.7689918776875299
+      },
+      {
+        "market": "h2h",
+        "season": 2023,
+        "league": 144,
+        "sample_size": 3,
+        "log_loss": 0.5053515476828064,
+        "brier": 0.1578703442920599,
+        "ece": 0.3955695414022631,
+        "auc": 1.0
+      },
+      {
+        "market": "h2h",
+        "season": 2023,
+        "league": 203,
+        "sample_size": 210,
+        "log_loss": 0.6359984232564321,
+        "brier": 0.2261267489119189,
+        "ece": 0.11277804667964286,
+        "auc": 0.6736230832047909
+      },
+      {
+        "market": "h2h",
+        "season": 2023,
+        "league": 39,
+        "sample_size": 288,
+        "log_loss": 0.5861326175645051,
+        "brier": 0.20158323259527416,
+        "ece": 0.058359985062207756,
+        "auc": 0.7569780965303353
+      },
+      {
+        "market": "h2h",
+        "season": 2023,
+        "league": 61,
+        "sample_size": 243,
+        "log_loss": 0.6118249940586732,
+        "brier": 0.21154534985632728,
+        "ece": 0.05529566454458656,
+        "auc": 0.7137762237762237
+      },
+      {
+        "market": "h2h",
+        "season": 2023,
+        "league": 78,
+        "sample_size": 247,
+        "log_loss": 0.6087721977857907,
+        "brier": 0.20988405320953016,
+        "ece": 0.04212245843667728,
+        "auc": 0.7066260987153482
+      },
+      {
+        "market": "h2h",
+        "season": 2023,
+        "league": 88,
+        "sample_size": 194,
+        "log_loss": 0.5105553268374718,
+        "brier": 0.17037999758810216,
+        "ece": 0.08227875373474011,
+        "auc": 0.8284715393859936
+      },
+      {
+        "market": "h2h",
+        "season": 2023,
+        "league": 94,
+        "sample_size": 2,
+        "log_loss": 0.5042564737582481,
+        "brier": 0.16679098582447208,
+        "ece": 0.37439748999904904,
+        "auc": 1.0
+      },
+      {
+        "market": "h2h",
+        "season": 2024,
+        "league": 135,
+        "sample_size": 360,
+        "log_loss": 0.576831976667822,
+        "brier": 0.1974415105598457,
+        "ece": 0.0618035392286231,
+        "auc": 0.7505988310817284
+      },
+      {
+        "market": "h2h",
+        "season": 2024,
+        "league": 136,
+        "sample_size": 260,
+        "log_loss": 0.6502426914114027,
+        "brier": 0.2299432144416669,
+        "ece": 0.03783835333718664,
+        "auc": 0.6443050193050194
+      },
+      {
+        "market": "h2h",
+        "season": 2024,
+        "league": 140,
+        "sample_size": 351,
+        "log_loss": 0.5873788534280562,
+        "brier": 0.20060316997627306,
+        "ece": 0.04498963619214962,
+        "auc": 0.7483111431757067
+      },
+      {
+        "market": "h2h",
+        "season": 2024,
+        "league": 203,
+        "sample_size": 204,
+        "log_loss": 0.592621061433752,
+        "brier": 0.20346094220653507,
+        "ece": 0.10993952307243046,
+        "auc": 0.749013949013949
+      },
+      {
+        "market": "h2h",
+        "season": 2024,
+        "league": 39,
+        "sample_size": 378,
+        "log_loss": 0.5886761739582496,
+        "brier": 0.20322176232705308,
+        "ece": 0.04073563035102123,
+        "auc": 0.7325919888216116
+      },
+      {
+        "market": "h2h",
+        "season": 2024,
+        "league": 61,
+        "sample_size": 289,
+        "log_loss": 0.620315847811013,
+        "brier": 0.2159359938310943,
+        "ece": 0.05913661242226262,
+        "auc": 0.7138047138047138
+      },
+      {
+        "market": "h2h",
+        "season": 2024,
+        "league": 78,
+        "sample_size": 295,
+        "log_loss": 0.5920304843878361,
+        "brier": 0.20353884083147214,
+        "ece": 0.06706782990394293,
+        "auc": 0.7316425120772947
+      },
+      {
+        "market": "h2h",
+        "season": 2024,
+        "league": 88,
+        "sample_size": 260,
+        "log_loss": 0.6028889833689176,
+        "brier": 0.2074581521128959,
+        "ece": 0.0616821795164005,
+        "auc": 0.7313968083198852
+      },
+      {
+        "market": "h2h",
+        "season": 2024,
+        "league": 94,
+        "sample_size": 1,
+        "log_loss": 0.5812860827872397,
+        "brier": 0.19432337114225465,
+        "ece": 0.4408212462464288,
+        "auc": null
+      },
+      {
+        "market": "h2h",
+        "season": 2025,
+        "league": 135,
+        "sample_size": 336,
+        "log_loss": 0.5906351507705254,
+        "brier": 0.20291357880056166,
+        "ece": 0.05540796957289747,
+        "auc": 0.7292862698618467
+      },
+      {
+        "market": "h2h",
+        "season": 2025,
+        "league": 136,
+        "sample_size": 356,
+        "log_loss": 0.6214409857592044,
+        "brier": 0.21602721583550205,
+        "ece": 0.06759495193390389,
+        "auc": 0.7134398105175559
+      },
+      {
+        "market": "h2h",
+        "season": 2025,
+        "league": 137,
+        "sample_size": 18,
+        "log_loss": 0.5310679810332861,
+        "brier": 0.1755177423063796,
+        "ece": 0.27732990992962164,
+        "auc": 0.8392857142857143
+      },
+      {
+        "market": "h2h",
+        "season": 2025,
+        "league": 140,
+        "sample_size": 311,
+        "log_loss": 0.6125863248431006,
+        "brier": 0.21301938174637133,
+        "ece": 0.08326051301701481,
+        "auc": 0.7292803970223326
+      },
+      {
+        "market": "h2h",
+        "season": 2025,
+        "league": 144,
+        "sample_size": 221,
+        "log_loss": 0.6028529375709715,
+        "brier": 0.20817457129176348,
+        "ece": 0.051587703454250323,
+        "auc": 0.7008650519031142
+      },
+      {
+        "market": "h2h",
+        "season": 2025,
+        "league": 2,
+        "sample_size": 182,
+        "log_loss": 0.5891624677372387,
+        "brier": 0.20235480757501384,
+        "ece": 0.06601010429083633,
+        "auc": 0.7596908585919575
+      },
+      {
+        "market": "h2h",
+        "season": 2025,
+        "league": 203,
+        "sample_size": 266,
+        "log_loss": 0.5888291819204702,
+        "brier": 0.20156569191533258,
+        "ece": 0.029891287661565256,
+        "auc": 0.7420089990066033
+      },
+      {
+        "market": "h2h",
+        "season": 2025,
+        "league": 3,
+        "sample_size": 173,
+        "log_loss": 0.592378960412389,
+        "brier": 0.20248400460682228,
+        "ece": 0.07879873517611743,
+        "auc": 0.7653279785809907
+      },
+      {
+        "market": "h2h",
+        "season": 2025,
+        "league": 39,
+        "sample_size": 325,
+        "log_loss": 0.6207869896375011,
+        "brier": 0.21682699569745165,
+        "ece": 0.048262076352332504,
+        "auc": 0.6909819483348895
+      },
+      {
+        "market": "h2h",
+        "season": 2025,
+        "league": 61,
+        "sample_size": 245,
+        "log_loss": 0.6227157345623412,
+        "brier": 0.21702092919266217,
+        "ece": 0.08613700530191237,
+        "auc": 0.6955934036226008
+      },
+      {
+        "market": "h2h",
+        "season": 2025,
+        "league": 78,
+        "sample_size": 267,
+        "log_loss": 0.5550275076280504,
+        "brier": 0.18655136328662744,
+        "ece": 0.0894006988051202,
+        "auc": 0.811082621082621
+      },
+      {
+        "market": "h2h",
+        "season": 2025,
+        "league": 848,
+        "sample_size": 135,
+        "log_loss": 0.6449089455106657,
+        "brier": 0.2243536346664888,
+        "ece": 0.07985896644456864,
+        "auc": 0.700879120879121
+      },
+      {
+        "market": "h2h",
+        "season": 2025,
+        "league": 88,
+        "sample_size": 239,
+        "log_loss": 0.621056513323181,
+        "brier": 0.2152809818288783,
+        "ece": 0.07019931896591378,
+        "auc": 0.7065278957802322
+      },
+      {
+        "market": "h2h",
+        "season": 2025,
+        "league": 94,
+        "sample_size": 261,
+        "log_loss": 0.5224940239447069,
+        "brier": 0.1760019310599761,
+        "ece": 0.06091949671268857,
+        "auc": 0.7966070553650172
+      },
+      {
+        "market": "h2h",
+        "season": 2026,
+        "league": 135,
+        "sample_size": 55,
+        "log_loss": 0.5730844638020868,
+        "brier": 0.1941809628269125,
+        "ece": 0.13402613408662248,
+        "auc": 0.783068783068783
+      },
+      {
+        "market": "h2h",
+        "season": 2026,
+        "league": 136,
+        "sample_size": 55,
+        "log_loss": 0.6167637011706701,
+        "brier": 0.21419027129035983,
+        "ece": 0.10300255023226952,
+        "auc": 0.6955922865013774
+      },
+      {
+        "market": "h2h",
+        "season": 2026,
+        "league": 137,
+        "sample_size": 7,
+        "log_loss": 0.5939738932507439,
+        "brier": 0.20242635416366908,
+        "ece": 0.17529695746077903,
+        "auc": 0.9166666666666667
+      },
+      {
+        "market": "h2h",
+        "season": 2026,
+        "league": 140,
+        "sample_size": 66,
+        "log_loss": 0.5612146235516008,
+        "brier": 0.19281938115422428,
+        "ece": 0.17163725238132974,
+        "auc": 0.7595526561043803
+      },
+      {
+        "market": "h2h",
+        "season": 2026,
+        "league": 144,
+        "sample_size": 53,
+        "log_loss": 0.5953592091782133,
+        "brier": 0.2045039214258786,
+        "ece": 0.09603304904381278,
+        "auc": 0.7571428571428571
+      },
+      {
+        "market": "h2h",
+        "season": 2026,
+        "league": 2,
+        "sample_size": 45,
+        "log_loss": 0.5493910863071865,
+        "brier": 0.1901691026251758,
+        "ece": 0.15289874842146634,
+        "auc": 0.7896825396825398
+      },
+      {
+        "market": "h2h",
+        "season": 2026,
+        "league": 203,
+        "sample_size": 51,
+        "log_loss": 0.646932512884438,
+        "brier": 0.2258500378038269,
+        "ece": 0.1994634886529303,
+        "auc": 0.6265432098765432
+      },
+      {
+        "market": "h2h",
+        "season": 2026,
+        "league": 3,
+        "sample_size": 56,
+        "log_loss": 0.5761663472030313,
+        "brier": 0.19079958767232094,
+        "ece": 0.11978347003115195,
+        "auc": 0.7716836734693878
+      },
+      {
+        "market": "h2h",
+        "season": 2026,
+        "league": 39,
+        "sample_size": 49,
+        "log_loss": 0.6373121854214558,
+        "brier": 0.2238821675567794,
+        "ece": 0.17381457773081982,
+        "auc": 0.6212121212121212
+      },
+      {
+        "market": "h2h",
+        "season": 2026,
+        "league": 61,
+        "sample_size": 43,
+        "log_loss": 0.6574136467174224,
+        "brier": 0.2360636863053209,
+        "ece": 0.16428942606026675,
+        "auc": 0.683982683982684
+      },
+      {
+        "market": "h2h",
+        "season": 2026,
+        "league": 78,
+        "sample_size": 37,
+        "log_loss": 0.5895478846873068,
+        "brier": 0.20571175234840802,
+        "ece": 0.0677181262695308,
+        "auc": 0.7382352941176471
+      },
+      {
+        "market": "h2h",
+        "season": 2026,
+        "league": 848,
+        "sample_size": 55,
+        "log_loss": 0.49961511164077527,
+        "brier": 0.16404838406145492,
+        "ece": 0.09173747692828847,
+        "auc": 0.8478835978835979
+      },
+      {
+        "market": "h2h",
+        "season": 2026,
+        "league": 88,
+        "sample_size": 54,
+        "log_loss": 0.5645740737529631,
+        "brier": 0.18985574443223185,
+        "ece": 0.20779694485659253,
+        "auc": 0.7996820349761525
+      },
+      {
+        "market": "h2h",
+        "season": 2026,
+        "league": 94,
+        "sample_size": 52,
+        "log_loss": 0.5613126427290497,
+        "brier": 0.19286973157154388,
+        "ece": 0.09888608899491484,
+        "auc": 0.7557603686635944
+      }
+    ],
+    "calibration": {
+      "enabled": false,
+      "method": "nessuna",
+      "pre_metrics": null,
+      "post_metrics": null,
+      "sample_size": 16759,
+      "calibrator_path": null,
+      "prob_clip": 0.02,
+      "reason": "logistica multinomiale gia' calibrata"
+    },
+    "feature_set": "from_1x2_logit_v1"
+  },
+  "dataset_version": "dataset:unspecified",
+  "feature_version": "features:91:94f552dfbf9b",
+  "windows": {
+    "train": null,
+    "validation": null,
+    "test": null
+  },
+  "git_sha": "98509dc",
+  "stage": "candidate",
+  "metadata_path": "best_models/registry/runs/h2h_20261208T224505460841Z.json"
+}

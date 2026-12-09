@@ -1,0 +1,135 @@
+{
+  "run_id": "multigol_20261208T230941824947Z",
+  "created_at": "2026-12-08T23:09:41.824947+00:00",
+  "market": "multigol",
+  "model_name": "goal_distribution_poisson",
+  "model_path": "best_models/multigol/multigol_champion_20261208T230941.pkl",
+  "metrics": {
+    "rows": 16116,
+    "same_fold_baseline": "frequenza storica del training",
+    "evaluation": {
+      "1-2": {
+        "rows": 8062,
+        "base_rate": 0.3955594145373357,
+        "modello": {
+          "log_loss": 0.6604388176777172,
+          "brier": 0.23398120869115582,
+          "ece": 0.0021956753402068234,
+          "auc": 0.584703137330078
+        },
+        "frequenza": {
+          "log_loss": 0.6716787932256254,
+          "brier": 0.239337589682199,
+          "ece": 0.015939082803136273,
+          "auc": 0.5075323051864167
+        },
+        "delta_log_loss": -0.011239975547908232,
+        "ha_senso": true
+      },
+      "1-3": {
+        "rows": 8062,
+        "base_rate": 0.6183329198709997,
+        "modello": {
+          "log_loss": 0.6552125503491313,
+          "brier": 0.23136130011787667,
+          "ece": 0.012605277836519404,
+          "auc": 0.5809014955167746
+        },
+        "frequenza": {
+          "log_loss": 0.6650834244357101,
+          "brier": 0.2360953811239031,
+          "ece": 0.0071853469154750105,
+          "auc": 0.4870289777359378
+        },
+        "delta_log_loss": -0.00987087408657883,
+        "ha_senso": true
+      },
+      "2-3": {
+        "rows": 8062,
+        "base_rate": 0.4573306871743984,
+        "modello": {
+          "log_loss": 0.6880645067325203,
+          "brier": 0.24743356271610747,
+          "ece": 0.009578652088616534,
+          "auc": 0.5283469797357512
+        },
+        "frequenza": {
+          "log_loss": 0.6895348181974076,
+          "brier": 0.2481959267448201,
+          "ece": 0.002674456780412615,
+          "auc": 0.49370154597233523
+        },
+        "delta_log_loss": -0.0014703114648872972,
+        "ha_senso": false
+      },
+      "2-4": {
+        "rows": 8062,
+        "base_rate": 0.6187050359712231,
+        "modello": {
+          "log_loss": 0.6650830049788508,
+          "brier": 0.2360661270512529,
+          "ece": 0.020688945604011508,
+          "auc": 0.5181407727276759
+        },
+        "frequenza": {
+          "log_loss": 0.6647724606888323,
+          "brier": 0.2359460398684655,
+          "ece": 0.0050768207333314885,
+          "auc": 0.49553368552972155
+        },
+        "delta_log_loss": 0.0003105442900184219,
+        "ha_senso": false
+      },
+      "3-5": {
+        "rows": 8062,
+        "base_rate": 0.47469610518481764,
+        "modello": {
+          "log_loss": 0.685875740767881,
+          "brier": 0.2463886928088757,
+          "ece": 0.02475222559458269,
+          "auc": 0.56855700301314
+        },
+        "frequenza": {
+          "log_loss": 0.6926855957086404,
+          "brier": 0.249766896923482,
+          "ece": 0.02184360989232781,
+          "auc": 0.5148899156524404
+        },
+        "delta_log_loss": -0.006809854940759363,
+        "ha_senso": true
+      }
+    }
+  },
+  "feature_names": [
+    "mkt_lam_total",
+    "mkt_share_home",
+    "prob_norm_over_2_5",
+    "prob_norm_home",
+    "prob_norm_draw",
+    "prob_norm_away"
+  ],
+  "params": {},
+  "extra": {
+    "classification_type": "multilabel",
+    "classes": [
+      "1-2",
+      "1-3",
+      "2-3",
+      "2-4",
+      "3-5"
+    ],
+    "rho": -0.06,
+    "lam3": 0.03,
+    "feature_set": "goal_dist_v1"
+  },
+  "dataset_version": "dataset:unspecified",
+  "feature_version": "features:6:0fa4979f7d1c",
+  "windows": {
+    "train": null,
+    "validation": null,
+    "test": null
+  },
+  "git_sha": "98509dc",
+  "stage": "candidate",
+  "metadata_path": "best_models/registry/runs/multigol_20261208T230941824947Z.json"
+}
