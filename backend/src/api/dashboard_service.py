@@ -20,6 +20,7 @@ from sqlalchemy.orm import load_only, noload, selectinload
 from src.ml.baselines.bookmaker_baseline import build_fixture_baseline, get_market_outcome_baseline
 from src.ml.markets.esiti_derivations import derived_markets_from_probabilities
 from src.ml.markets.goal_model.dataset import goal_dist_prediction_row
+from src.ml.markets.goal_model.derived_markets import GoalMatrixMarketModel, goal_matrix_markets
 from src.ml.markets.market_1x2 import Market1x2Expert, build_1x2_prediction_frame
 from src.ml.markets.totals.totals_market import enforce_monotonic_over_probabilities
 from src.ml.serving.prediction_snapshot_service import PredictionSnapshotService
@@ -1737,6 +1738,7 @@ class DashboardService:
             return
         X = pd.DataFrame([row]).replace([np.inf, -np.inf], np.nan).fillna(0)
         X = X.drop(columns=["market", "id_fixture", "season", "league", "prediction_at"], errors="ignore")
+        matrix_source: Optional[tuple[GoalMatrixMarketModel, Optional[str]]] = None
         for market, builder in (
             ("risultato_esatto", self._exact_score_entry),
             ("multigol", self._multigol_entry),
@@ -1748,6 +1750,8 @@ class DashboardService:
                 if loaded is None:
                     continue
                 estimator, run_id = loaded
+                if matrix_source is None and isinstance(estimator, GoalMatrixMarketModel):
+                    matrix_source = (estimator, run_id)
                 probs = np.asarray(estimator.predict_proba(X), dtype=float)[0]
                 by_class = {str(c): float(p) for c, p in zip(estimator.classes_, probs)}
                 entry = builder(by_class, run_id)
@@ -1755,6 +1759,24 @@ class DashboardService:
                 continue
             if entry is not None:
                 payload[market] = entry
+        if matrix_source is not None:
+            self._apply_goal_matrix_markets(payload, X, *matrix_source)
+
+    @staticmethod
+    def _apply_goal_matrix_markets(
+        payload: dict[str, Any], X: pd.DataFrame, estimator: GoalMatrixMarketModel, run_id: Optional[str]
+    ) -> None:
+        """Gol per squadra, handicap -1 e combo dalla STESSA matrice di risultato esatto/multigol
+        (`goal_matrix_markets`): coerenti per costruzione, mai persistiti, mai sovrascritti."""
+        try:
+            mat = np.asarray(estimator.goal_model_.predict_matrix(X), dtype=float)[0]
+        except Exception:
+            return
+        if mat.ndim != 2 or not np.isfinite(mat).all() or abs(float(mat.sum()) - 1.0) > 1e-6:
+            return
+        for market, probabilities in goal_matrix_markets(mat).items():
+            if market not in payload:
+                payload[market] = {"probabilities": probabilities, "model_name": "goal_matrix", "run_id": run_id}
 
     @classmethod
     def _exact_score_entry(cls, by_class: dict[str, float], run_id: Optional[str]) -> Optional[dict[str, Any]]:

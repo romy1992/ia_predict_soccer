@@ -123,3 +123,51 @@ class TestLoadGoalMarketModel(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class TestGoalMatrixMarkets(unittest.TestCase):
+    """Gol per squadra, handicap -1 e combo dalla stessa matrice (modello finto 1,5 / 1,1)."""
+
+    def setUp(self):
+        self.payload = TestApplyGoalMarkets()._run({})
+        self.mat = _FakeGoalModel().predict_matrix(None)[0]
+
+    def _cells(self, cond):
+        return sum(self.mat[i, j] for i in range(11) for j in range(11) if cond(i, j))
+
+    def test_all_markets_present_with_model_and_run(self):
+        expected = {f"team_goals_{s}_{line}" for s in ("home", "away") for line in ("0_5", "1_5", "2_5")}
+        expected |= {"handicap_home_1", "handicap_away_1", "combo_1x2_ou_2_5", "combo_gg_ou_2_5"}
+        self.assertTrue(expected <= set(self.payload))
+        entry = self.payload["combo_1x2_ou_2_5"]
+        self.assertEqual((entry["model_name"], entry["run_id"]), ("goal_matrix", "run-re"))
+
+    def test_boards_sum_to_one(self):
+        for market in ("handicap_home_1", "handicap_away_1", "combo_1x2_ou_2_5", "combo_gg_ou_2_5", "team_goals_home_1_5"):
+            self.assertAlmostEqual(sum(self.payload[market]["probabilities"].values()), 1.0, places=9, msg=market)
+
+    def test_values_match_the_matrix(self):
+        probs = self.payload
+        self.assertAlmostEqual(probs["team_goals_home_0_5"]["probabilities"]["OVER"], self._cells(lambda i, j: i >= 1), places=9)
+        self.assertAlmostEqual(probs["team_goals_away_1_5"]["probabilities"]["OVER"], self._cells(lambda i, j: j >= 2), places=9)
+        self.assertAlmostEqual(probs["handicap_home_1"]["probabilities"]["HOME_2PLUS"], self._cells(lambda i, j: i - j >= 2), places=9)
+        self.assertAlmostEqual(probs["handicap_away_1"]["probabilities"]["AWAY_1"], self._cells(lambda i, j: j - i == 1), places=9)
+        self.assertAlmostEqual(probs["combo_1x2_ou_2_5"]["probabilities"]["X_UNDER"], self._cells(lambda i, j: i == j and i + j <= 2), places=9)
+        self.assertAlmostEqual(probs["combo_gg_ou_2_5"]["probabilities"]["GOAL_OVER"], self._cells(lambda i, j: i >= 1 and j >= 1 and i + j >= 3), places=9)
+
+    def test_coherent_with_exact_score_and_multigol(self):
+        # 1 + Under 2,5 = 1-0 e 2-0, X + Under 2,5 = 0-0 e 1-1: stesse celle del risultato esatto.
+        combo = self.payload["combo_1x2_ou_2_5"]["probabilities"]
+        self.assertAlmostEqual(combo["1_UNDER"], self.mat[1, 0] + self.mat[2, 0], places=9)
+        self.assertAlmostEqual(combo["X_UNDER"], self.mat[0, 0] + self.mat[1, 1], places=9)
+
+    def test_no_goal_model_no_extra_markets(self):
+        broken = mock.Mock()
+        broken.predict_proba.side_effect = RuntimeError("boom")
+        payload = TestApplyGoalMarkets()._run({}, models={"risultato_esatto": (broken, "r")})
+        self.assertEqual(payload, {})
+
+    def test_existing_market_not_overwritten(self):
+        payload = TestApplyGoalMarkets()._run({"handicap_home_1": {"x": 1}})
+        self.assertEqual(payload["handicap_home_1"], {"x": 1})
+        self.assertIn("combo_gg_ou_2_5", payload)

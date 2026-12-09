@@ -26,6 +26,45 @@ EXACT_SCORE_MARKET = "risultato_esatto"
 # Un mercato derivato "ha senso" se batte la frequenza storica di almeno questo log loss (stessi fold).
 MIN_LOG_LOSS_GAIN = -0.003
 
+# Altri mercati dalla stessa matrice, valutati il 2026-12-09 sugli stessi fold di U/O 2,5 (8.062 partite):
+# tutti battono la frequenza storica (IC95 del delta log loss sotto zero, 5 fold su 5). Da solo X + Over 2,5
+# non la batte, ma resta nella combo 1X2 + U/O perche' le sei uscite devono sommare a 1.
+TEAM_GOAL_LINES = (0.5, 1.5, 2.5)
+
+
+def goal_matrix_markets(mat: np.ndarray) -> dict[str, dict[str, float]]:
+    """Probabilita' dei mercati ricavati da UNA matrice dei punteggi (righe = gol casa, colonne = gol trasferta).
+
+    - `team_goals_{home,away}_{0_5,1_5,2_5}`: OVER/UNDER sui gol di una squadra;
+    - `handicap_home_1` / `handicap_away_1`: handicap europeo -1 (vince con 2+, vince di 1, altrimenti);
+    - `combo_1x2_ou_2_5`: esito finale + Under/Over 2,5 (sei uscite, somma 1);
+    - `combo_gg_ou_2_5`: Goal/No Goal + Under/Over 2,5 (quattro uscite, somma 1)."""
+    g = mat.shape[0]
+    i, j = np.indices((g, g))
+    diff, over = i - j, (i + j) >= 3
+    both = (i >= 1) & (j >= 1)
+
+    def p(mask: np.ndarray) -> float:
+        return float(mat[mask].sum())
+
+    out: dict[str, dict[str, float]] = {}
+    for line in TEAM_GOAL_LINES:
+        suffix = f"{line:.1f}".replace(".", "_")
+        for side, goals in (("home", i), ("away", j)):
+            p_over = p(goals > line)
+            out[f"team_goals_{side}_{suffix}"] = {"OVER": p_over, "UNDER": 1.0 - p_over}
+    out["handicap_home_1"] = {"HOME_2PLUS": p(diff >= 2), "HOME_1": p(diff == 1), "NOT_HOME": p(diff <= 0)}
+    out["handicap_away_1"] = {"AWAY_2PLUS": p(diff <= -2), "AWAY_1": p(diff == -1), "NOT_AWAY": p(diff >= 0)}
+    results = (("1", diff > 0), ("X", diff == 0), ("2", diff < 0))
+    out["combo_1x2_ou_2_5"] = {
+        f"{name}_{side}": p(res & (over if side == "OVER" else ~over)) for name, res in results for side in ("OVER", "UNDER")
+    }
+    out["combo_gg_ou_2_5"] = {
+        f"{name}_{side}": p(gg & (over if side == "OVER" else ~over))
+        for name, gg in (("GOAL", both), ("NOGOAL", ~both)) for side in ("OVER", "UNDER")
+    }
+    return out
+
 
 class GoalMatrixMarketModel(BaseEstimator):
     """Modello servibile: incapsula il modello sui gol e restituisce le probabilita' del mercato.
