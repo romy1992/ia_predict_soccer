@@ -216,10 +216,14 @@ class DatasetV3Test(unittest.TestCase):
         import os
         from unittest import mock
 
+        from src.data.player.market_features import MARKET_FEATURES
         from src.data.player.scoring_dataset import FEATURE_COLUMNS_V3
         from src.service_ia.scorer import model_store
-        with mock.patch.dict(os.environ, {"PLAYER_FEATURE_SET": "v3"}):
+        with mock.patch.dict(os.environ, {"PLAYER_FEATURE_SET": "v3", "SCORER_MARKET_FEATURES": "0"}):
             self.assertEqual(model_store.active_columns(), list(FEATURE_COLUMNS_V3))
+        with mock.patch.dict(os.environ, {"PLAYER_FEATURE_SET": "v3"}):
+            os.environ.pop("SCORER_MARKET_FEATURES", None)
+            self.assertEqual(model_store.active_columns(), list(FEATURE_COLUMNS_V3) + MARKET_FEATURES)
             self.assertEqual(model_store.feature_set_name(), "v3")
         with mock.patch.dict(os.environ, {"PLAYER_FEATURE_SET": "v1"}):
             self.assertEqual(model_store.feature_set_name(), "v1")

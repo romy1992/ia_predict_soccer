@@ -36,6 +36,7 @@ from src.ml.markets.esiti_derivations import Derived1x2Binary
 from src.ml.markets.profile_datasets import build_profile_dataset
 from src.ml.markets.tre_esiti_models import MarketLogit3
 from src.ml.serving.feature_profiles import (
+    CORNERS_DIST_MARKETS,
     FEATURE_SET_CORNERS_DIST,
     FEATURE_SET_DC_FROM_1X2,
     FEATURE_SET_FROM_1X2_LOGIT,
@@ -1026,6 +1027,20 @@ def markets_in_production(candidates: list[str]) -> list[str]:
     return [m for m in candidates if registry.get_production(market=m) is not None]
 
 
+# Mercati nuovi approvati dall'operatore (2026-12-10: corner `corners_dist_v1`). Il retrain automatico e
+# "Esegui ora" li addestrano finche' non hanno un modello in production: il primo training parte cosi' dal
+# pannello, senza chiamate a mano. Una volta promossi escono da qui (come gli altri mercati a linea).
+BOOTSTRAP_MARKETS = list(CORNERS_DIST_MARKETS)
+
+
+def markets_to_bootstrap() -> list[str]:
+    """Quelli di `BOOTSTRAP_MARKETS` ancora senza un modello in `production`."""
+    from src.service_ia.training.model_registry import ModelRegistry
+
+    registry = ModelRegistry()
+    return [m for m in BOOTSTRAP_MARKETS if registry.get_production(market=m) is None]
+
+
 def train_all_markets(
     markets: Optional[list[str]] = None,
     seasons: Optional[list[int]] = None,
@@ -1034,10 +1049,11 @@ def train_all_markets(
 ) -> list[MarketTrainResult]:
     """Senza `markets` (retrain schedulato / "Esegui ora") riaddestra SOLO i mercati che hanno gia' un
     modello in produzione: un retrain automatico non deve creare candidati per mercati ritirati o mai
-    promossi (decisione del 2026-10-14). Per addestrare un mercato nuovo si passa `markets` esplicito."""
+    promossi (decisione del 2026-10-14), piu' i mercati nuovi approvati ancora da promuovere
+    (`BOOTSTRAP_MARKETS`). Per addestrare un altro mercato si passa `markets` esplicito."""
     if not markets:
-        markets = markets_in_production(DEFAULT_MARKETS)
-        logging.info("Retrain dei soli mercati in produzione: %s", markets)
+        markets = markets_in_production(DEFAULT_MARKETS) + markets_to_bootstrap()
+        logging.info("Retrain dei mercati in produzione e da avviare: %s", markets)
 
     results = []
     for market in markets:
