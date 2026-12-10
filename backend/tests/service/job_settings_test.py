@@ -180,3 +180,12 @@ class TestListJobDefinitionsIncludesSchedule(_IsolatedSchedulePath):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+def test_run_all_excludes_every_retrain_job():
+    """"Aggiorna tutto manualmente" aggiorna dati e previsioni: nessun addestramento parte da li'."""
+    from src.jobs.job_settings import list_job_definitions
+
+    included = {d["job_id"] for d in list_job_definitions() if d["run_all_included"]}
+    assert not included & {"ml_training", "scorer_training", "player_cards_training"}
+    assert {"scorer_predictions", "player_cards_predictions"} <= included

@@ -273,10 +273,10 @@ JOB_DEFINITIONS: dict[str, dict[str, Any]] = {
         "schedule_kind": "daily",
         "job_history_type": "scorer_training",
         "cfg_fields": {"hour": "scorer_training_hour", "minute": "scorer_training_minute"},
-        # Prima delle predizioni (85): il retrain puo' promuovere un modello nuovo che le predizioni usano.
-        # Dura 2-3 minuti, molto meno del retrain dei mercati di partita (che resta escluso).
+        # Escluso da "Aggiorna tutto manualmente" (2026-12-10): quel tasto aggiorna solo dati e previsioni;
+        # i modelli si addestrano fuori da Railway e si promuovono a parte. Resta "Esegui ora".
         "run_all_priority": 84,
-        "run_all_included": True,
+        "run_all_included": False,
     },
     "player_cards_predictions": {
         "label": "Predizioni cartellini giocatori",
@@ -309,8 +309,9 @@ JOB_DEFINITIONS: dict[str, dict[str, Any]] = {
         "schedule_kind": "daily",
         "job_history_type": "player_cards_training",
         "cfg_fields": {"hour": "player_cards_training_hour", "minute": "player_cards_training_minute"},
+        # Escluso da "Aggiorna tutto manualmente" (2026-12-10), come il retrain marcatori.
         "run_all_priority": 86,
-        "run_all_included": True,
+        "run_all_included": False,
     },
     "sportapi7_predicted_lineups": {
         "label": "Formazioni probabili SportAPI7",
