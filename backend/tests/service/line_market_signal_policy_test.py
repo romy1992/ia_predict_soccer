@@ -1,8 +1,11 @@
 import unittest
+from unittest import mock
 
 from src.oracle.decision_engine.line_market_signal_policy import (
     LINE_MARKET_SIGNAL_POLICY_VERSION,
     LINE_MARKET_SIGNAL_THRESHOLDS,
+    SIGNAL_DISABLED_MARKETS,
+    LineMarketSignalThreshold,
     evaluate_line_market_signal,
 )
 
@@ -53,23 +56,20 @@ class TestEvaluateLineMarketSignal(unittest.TestCase):
     def test_none_when_probability_missing(self):
         self.assertIsNone(evaluate_line_market_signal(market="corners_line_8_5", p_over=None))
 
-    def test_signal_true_when_probability_above_threshold(self):
-        result = evaluate_line_market_signal(market="corners_line_8_5", p_over=0.70)
-        self.assertIsNotNone(result)
-        self.assertTrue(result["signal"])
-        self.assertEqual(result["policy_version"], LINE_MARKET_SIGNAL_POLICY_VERSION)
+    def test_corners_signal_is_off(self):
+        # 2026-12-10: corner senza segnale di scommessa (solo il lato piu' probabile nell'app).
+        for label in ["8_5", "9_5", "10_5", "11_5"]:
+            self.assertIn(f"corners_line_{label}", SIGNAL_DISABLED_MARKETS)
+            self.assertIsNone(evaluate_line_market_signal(market=f"corners_line_{label}", p_over=0.70))
 
-    def test_signal_false_when_probability_below_threshold(self):
-        result = evaluate_line_market_signal(market="corners_line_8_5", p_over=0.50)
-        self.assertFalse(result["signal"])
-
-    def test_signal_can_be_true_below_0_5_on_a_rare_line(self):
-        # corners_line_11_5: soglia 0.2786 (direzione "over"), ben sotto 0.5 -
-        # a soglia 0.5 fissa il pick non avrebbe MAI mostrato "Over" per
-        # questa linea, il segnale invece si attiva correttamente.
-        result = evaluate_line_market_signal(market="corners_line_11_5", p_over=0.30)
-        self.assertTrue(result["signal"])
-        self.assertLess(result["threshold"], 0.5)
+    def test_over_direction_still_works_for_an_enabled_market(self):
+        spec = LineMarketSignalThreshold("x_line_1_5", 0.30, "over", 0.5, 0.5, 0.5, n_oof=10)
+        with mock.patch.dict(LINE_MARKET_SIGNAL_THRESHOLDS, {"x_line_1_5": spec}):
+            above = evaluate_line_market_signal(market="x_line_1_5", p_over=0.35)
+            below = evaluate_line_market_signal(market="x_line_1_5", p_over=0.25)
+        self.assertTrue(above["signal"])
+        self.assertFalse(below["signal"])
+        self.assertEqual(above["policy_version"], LINE_MARKET_SIGNAL_POLICY_VERSION)
 
     def test_cards_signal_fires_on_under_direction_not_over(self):
         # cards_line_6_5: soglia 0.25, direzione "under" - il segnale si

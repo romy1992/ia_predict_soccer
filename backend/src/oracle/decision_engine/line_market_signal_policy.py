@@ -99,6 +99,11 @@ LINE_MARKET_SIGNAL_THRESHOLDS: dict[str, LineMarketSignalThreshold] = {
 }
 # fmt: on
 
+# 2026-12-10: corner SENZA segnale di scommessa. Il modello `corners_dist_v1` batte il vecchio sugli stessi
+# fold ma eguaglia il bookmaker (ROI negativo alla quota media): l'app mostra solo il lato piu' probabile.
+# Le soglie corner qui sopra (modello vecchio) restano solo come storico e non si applicano piu'.
+SIGNAL_DISABLED_MARKETS = frozenset({"corners_line_8_5", "corners_line_9_5", "corners_line_10_5", "corners_line_11_5"})
+
 
 def evaluate_line_market_signal(market: str, p_over: Optional[float]) -> Optional[dict]:
     """`None` se il mercato non ha una soglia ottima calcolata, o se
@@ -113,7 +118,7 @@ def evaluate_line_market_signal(market: str, p_over: Optional[float]) -> Optiona
     Under quando il modello e' CONFIDENTE che il totale resti basso, non
     quando prevede Over."""
     spec = LINE_MARKET_SIGNAL_THRESHOLDS.get(market)
-    if spec is None or p_over is None:
+    if spec is None or p_over is None or market in SIGNAL_DISABLED_MARKETS:
         return None
     p = float(p_over)
     signal = p >= spec.probability_threshold if spec.direction == "over" else p <= spec.probability_threshold

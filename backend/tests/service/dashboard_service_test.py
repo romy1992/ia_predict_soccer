@@ -1282,7 +1282,7 @@ class TestApplyLineMarketSignals(unittest.TestCase):
         }
         DashboardService._apply_line_market_signals(payload)
 
-        self.assertIsNotNone(payload["corners_line_8_5"]["line_market_signal"])
+        self.assertIsNone(payload["corners_line_8_5"]["line_market_signal"])  # corner: segnale spento (2026-12-10)
         self.assertTrue(payload["cards_line_6_5"]["line_market_signal"]["signal"])  # 0.20 >= soglia 0.1686
         self.assertNotIn("line_market_signal", payload["h2h"])
 

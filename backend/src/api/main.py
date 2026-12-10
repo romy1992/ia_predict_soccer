@@ -107,6 +107,7 @@ from src.oracle.decision_engine.decision_policy import DEFAULT_DECISION_POLICY, 
 from src.oracle.decision_engine.line_market_signal_policy import (
     LINE_MARKET_SIGNAL_POLICY_VERSION,
     LINE_MARKET_SIGNAL_THRESHOLDS,
+    SIGNAL_DISABLED_MARKETS,
 )
 from src.oracle.decision_engine.over_signal_policy import OVER_SIGNAL_POLICY_VERSION, OVER_SIGNAL_THRESHOLDS
 from src.oracle.ledger.ledger_service import PredictionLedgerService
@@ -1102,9 +1103,9 @@ def model_legend() -> ModelLegendResponse:
                 expected_precision=line_spec.expected_precision,
                 expected_recall=line_spec.expected_recall,
                 expected_accuracy=line_spec.expected_accuracy,
-                active_in_production=is_active(market),
+                active_in_production=is_active(market) and market not in SIGNAL_DISABLED_MARKETS,
                 note=(
-                    "Soglia storica (Youden) di riferimento: nessun modello corners e' mai stato promosso"
+                    "Segnale spento (2026-12-10): per i corner si mostra solo il lato piu' probabile"
                     if is_corners
                     else "Soglia robusta (ROI + IC bootstrap sul champion reale, 2026-09-19)"
                 ),
