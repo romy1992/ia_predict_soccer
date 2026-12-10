@@ -141,3 +141,46 @@ def test_capture_true_1x2_saves_only_best_decision_across_the_three_outcomes():
     assert len(saved_decisions) == 1
     assert saved_decisions[0].outcome == "Away"
     assert saved_decisions[0].decision == "PLAY"
+
+
+def test_line_markets_take_odds_from_the_base_market():
+    """Le card `corners_line_*` trovano la quota sotto `corners` (prima: sempre scartate); `cards_line_*` no,
+    i Cartellini sono gia' nello storico come `cards`."""
+    now = datetime.now(timezone.utc)
+    corners = [
+        {"outcome": "Over 9.5", "avg_odd": 1.9, "bookmakers": 4, "period": "full_time", "line": "9.5", "captured_at": now},
+        {"outcome": "Under 9.5", "avg_odd": 1.85, "bookmakers": 4, "period": "full_time", "line": "9.5", "captured_at": now},
+    ]
+    summary = {"corners": corners, "cards": [{"outcome": "Over 4.5"}], "under_over_2_5": [{"outcome": "Over 2.5"}]}
+    rows = OfficialPredictionCaptureService._odds_rows_for_market(summary, "corners_line_9_5")
+    assert OfficialPredictionCaptureService._row_for_outcome(rows, "Over 9.5")["avg_odd"] == 1.9
+    assert OfficialPredictionCaptureService._odds_rows_for_market(summary, "under_over_2_5") == [{"outcome": "Over 2.5"}]
+    assert OfficialPredictionCaptureService._odds_rows_for_market(summary, "cards_line_4_5") == []
+
+
+def test_capture_saves_a_corner_line_card():
+    service = OfficialPredictionCaptureService.__new__(OfficialPredictionCaptureService)
+    service.registry = mock.Mock(list_markets=lambda: ["corners_line_9_5"])
+    service.snapshot_service = mock.Mock(resolve_predictions=lambda **_kw: {})
+    card = {
+        "market": "corners_line_9_5", "pick": "Over 9.5", "odd": 1.9, "predicted_probability": 0.6,
+        "bookmaker_fair_probability": 0.5, "bookmakers_count": 4, "run_id": "r1", "model_name": "corners_line_9_5",
+    }
+    service.dashboard = mock.Mock(_build_decision_cards=lambda **_kw: [card])
+    now = datetime(2026, 10, 10, 17, 30, tzinfo=timezone.utc)
+    odds = {"corners": [{"outcome": "Over 9.5", "avg_odd": 1.9, "bookmakers": 4, "period": "full_time",
+                         "line": "9.5", "captured_at": now}]}
+    saved = []
+    with (
+        mock.patch.object(service, "_odds_summary", return_value=odds),
+        mock.patch.object(service, "_capture_true_1x2", return_value=(0, 0, [])),
+        mock.patch("src.oracle.ledger.official_capture_service.convert_orm_match_to_dict", return_value=[{}]),
+        mock.patch.object(
+            service, "_save_decision",
+            side_effect=lambda **kw: saved.append((kw["decision"].market, kw["odds_row"]["line"])) or (None, True),
+        ),
+    ):
+        report = service.capture(now=now, matches=[_match()])
+    assert report["errors"] == []
+    assert report["skipped_missing_odd"] == 0
+    assert saved == [("corners_line_9_5", "9.5")]

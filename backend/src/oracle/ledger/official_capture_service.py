@@ -29,6 +29,9 @@ from src.service_ia.training.model_registry import ModelRegistry
 from src.service_ia.utility.utils import convert_orm_match_to_dict
 
 
+CORNER_LINE_PREFIX = "corners_line_"
+
+
 def _aware(value: datetime) -> datetime:
     return value if value.tzinfo else value.replace(tzinfo=timezone.utc)
 
@@ -134,6 +137,17 @@ class OfficialPredictionCaptureService:
             (row for row in rows if DashboardService._normalize_text(str(row.get("outcome") or "")) == wanted),
             None,
         )
+
+    @staticmethod
+    def _odds_rows_for_market(odds_summary: dict[str, list[dict[str, Any]]], market: str) -> list[dict[str, Any]]:
+        """Righe quote di un mercato. Le linee Corner (`corners_line_9_5`) non hanno righe proprie: stanno sotto
+        `corners` con esiti "Over 9.5"/"Under 9.5", come in `DashboardService._pick_and_odd_for_prediction`.
+        Senza questo quelle card erano sempre "quota mancante" e lo storico non aveva mai una linea corner.
+        Le linee Cartellini restano fuori apposta: lo storico registra gia' i Cartellini come mercato `cards`
+        (con la linea) e `cards_line_*` salverebbe due volte la stessa giocata sulla stessa partita."""
+        if market.startswith(CORNER_LINE_PREFIX):
+            return odds_summary.get(market) or odds_summary.get("corners") or []
+        return odds_summary.get(market) or []
 
     def _save_decision(
         self,
@@ -352,7 +366,9 @@ class OfficialPredictionCaptureService:
                 )
                 for card in cards:
                     outcome = card.get("outcome") or card.get("pick")
-                    odds_row = self._row_for_outcome(odds_summary.get(card["market"]) or [], str(outcome))
+                    odds_row = self._row_for_outcome(
+                        self._odds_rows_for_market(odds_summary, card["market"]), str(outcome)
+                    )
                     if odds_row is None or card.get("odd") is None:
                         report["skipped_missing_odd"] += 1
                         continue

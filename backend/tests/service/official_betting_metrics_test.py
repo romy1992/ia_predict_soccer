@@ -78,6 +78,28 @@ def test_integer_line_push_and_half_line_never_push():
     assert half.actual_outcome == "Under 2.5"
 
 
+def test_corner_and_card_lines_settle_on_the_line_in_the_market_name():
+    """`corners_line_9_5` / `cards_line_4_5`: stesso conteggio di `corners`/`cards`, linea dal nome."""
+    stats_home = {"corners": 6, "yellow_cards": 2, "red_cards": 0}
+    stats_away = {"corners": 5, "yellow_cards": 2, "red_cards": 1}
+    corners = resolve_settlement(
+        market="corners_line_10_5", match_status="FT", home_score=1, away_score=0,
+        stat_home=stats_home, stat_away=stats_away,
+    )
+    cards = resolve_settlement(
+        market="cards_line_4_5", match_status="FT", home_score=1, away_score=0,
+        stat_home=stats_home, stat_away=stats_away, line="4.5",
+    )
+    missing = resolve_settlement(
+        market="corners_line_9_5", match_status="FT", home_score=1, away_score=0,
+        stat_home={"corners": None}, stat_away={"corners": 3},
+    )
+    assert corners.actual_outcome == "Over 10.5"
+    assert outcome_wins("corners_line_10_5", "Over 10.5", corners.actual_outcome) is True
+    assert cards.actual_outcome == "Over 4.5"
+    assert missing.void_status == "void_no_result"
+
+
 def test_cancelled_and_abandoned_are_explicit_voids():
     cancelled = resolve_settlement(
         market="1x2", match_status="CANC", home_score=None, away_score=None

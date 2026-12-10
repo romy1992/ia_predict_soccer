@@ -55,10 +55,23 @@ def _score_result(home_score: Any, away_score: Any) -> Optional[str]:
     return "Draw"
 
 
+# Linee Corner/Cartellini (`corners_line_9_5`, `cards_line_4_5`): stesso conteggio del mercato base.
+_LINE_MARKET_BASE = (("corners_line_", "corners"), ("cards_line_", "cards"))
+
+
+def _count_market(market: str) -> Optional[str]:
+    """`corners`/`cards` per il mercato base e per le sue linee; None per gli altri mercati."""
+    if market in {"corners", "cards"}:
+        return market
+    return next((base for prefix, base in _LINE_MARKET_BASE if market.startswith(prefix)), None)
+
+
 def _line_value(market: str, line: Optional[str]) -> Optional[float]:
     raw = line
     if raw is None and market.startswith("under_over_"):
         raw = market.removeprefix("under_over_").replace("_", ".")
+    if raw is None and any(market.startswith(prefix) for prefix, _ in _LINE_MARKET_BASE):
+        raw = market.rsplit("_line_", 1)[1].replace("_", ".")
     if raw is None:
         raw = "9.5" if market == "corners" else "4.5" if market == "cards" else None
     if raw is None:
@@ -120,10 +133,11 @@ def resolve_settlement(
         outcome, push = _total_market_outcome(home + away, market_line)
         return SettlementResolution(actual_outcome=outcome, is_push=push)
 
-    if market in {"corners", "cards"}:
+    count_market = _count_market(market)
+    if count_market is not None:
         if not stat_home or not stat_away:
             return SettlementResolution(void_status="void_no_result")
-        if market == "corners":
+        if count_market == "corners":
             values = (stat_home.get("corners"), stat_away.get("corners"))
         else:
             values = (
