@@ -372,7 +372,6 @@ const JOB_RUN_ENDPOINTS = {
   player_cards_predictions: "/jobs/player-cards-predictions",
   player_cards_training: "/jobs/player-cards-training",
   sportapi7_predicted_lineups: "/jobs/sportapi7-predicted-lineups",
-  sportapi7_probe: "/jobs/sportapi7-probe",
 };
 
 export function runJobNow(jobId) {

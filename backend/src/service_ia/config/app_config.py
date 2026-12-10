@@ -155,9 +155,6 @@ class AppConfig:
     # esperto invece della sola predizione diretta - popola la cache PRIMA
     # che qualcuno apra "Oracle Match Detail".
     model_consensus_refresh_interval_minutes: int = 60
-    sportapi7_probe_hour: int = 7
-    sportapi7_probe_minute: int = 15
-    sportapi7_probe_max_requests: int = 25
     sportapi7_lineup_interval_minutes: int = 240
     sportapi7_horizon_hours: int = 36
     sportapi7_max_requests_per_run: int = 80
@@ -204,9 +201,6 @@ def load_app_config() -> AppConfig:
     player_cards_training_minute = _int_env("PLAYER_CARDS_TRAINING_MINUTE", default=45)
     team_rating_refresh_interval_minutes = _int_env("TEAM_RATING_REFRESH_INTERVAL_MINUTES", default=60)
     model_consensus_refresh_interval_minutes = _int_env("MODEL_CONSENSUS_REFRESH_INTERVAL_MINUTES", default=60)
-    sportapi7_probe_hour = _int_env("SPORTAPI7_PROBE_HOUR", default=7)
-    sportapi7_probe_minute = _int_env("SPORTAPI7_PROBE_MINUTE", default=15)
-    sportapi7_probe_max_requests = _int_env("SPORTAPI7_PROBE_MAX_REQUESTS", default=25)
     sportapi7_lineup_interval_minutes = _int_env("SPORTAPI7_LINEUP_INTERVAL_MINUTES", default=240)
     sportapi7_horizon_hours = _int_env("SPORTAPI7_HORIZON_HOURS", default=36)
     sportapi7_max_requests_per_run = _int_env("SPORTAPI7_MAX_REQUESTS_PER_RUN", default=80)
@@ -253,9 +247,6 @@ def load_app_config() -> AppConfig:
         player_cards_training_hour=player_cards_training_hour,
         player_cards_training_minute=player_cards_training_minute,
         model_consensus_refresh_interval_minutes=model_consensus_refresh_interval_minutes,
-        sportapi7_probe_hour=sportapi7_probe_hour,
-        sportapi7_probe_minute=sportapi7_probe_minute,
-        sportapi7_probe_max_requests=sportapi7_probe_max_requests,
         sportapi7_lineup_interval_minutes=sportapi7_lineup_interval_minutes,
         sportapi7_horizon_hours=sportapi7_horizon_hours,
         sportapi7_max_requests_per_run=sportapi7_max_requests_per_run,

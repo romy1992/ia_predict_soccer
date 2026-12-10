@@ -137,11 +137,9 @@ JOB_DEFINITIONS: dict[str, dict[str, Any]] = {
         "schedule_kind": "interval_seconds",
         "job_history_type": "live_sync",
         "cfg_fields": {"interval_seconds": "live_sync_interval_seconds"},
-        # Escluso (2026-09-26): e' un polling continuo pensato per girare
-        # schedulato, non un "refresh singolo" - fuori posto in una
-        # sequenza "aggiorna tutto una volta".
-        "run_all_priority": 999,
-        "run_all_included": False,
+        # Nel giro manuale (2026-12-10, richiesto dall'operatore): una sola passata del live, dopo i dati.
+        "run_all_priority": 15,
+        "run_all_included": True,
     },
     "data_quality_report": {
         "label": "Aggiorna report Data Quality",
@@ -331,25 +329,9 @@ JOB_DEFINITIONS: dict[str, dict[str, Any]] = {
         "schedule_kind": "interval_minutes",
         "job_history_type": "sportapi7_predicted_lineups",
         "cfg_fields": {"interval_minutes": "sportapi7_lineup_interval_minutes"},
-        "run_all_priority": 999,
-        "run_all_included": False,
-    },
-    "sportapi7_probe": {
-        "label": "Sonda SportAPI7",
-        "description": (
-            "Verifica una tantum per la migrazione delle formazioni probabili da FotMob a SportAPI7: ID dei "
-            "tornei, abbinamento delle partite alle nostre, campi delle formazioni (shortName, maglia, "
-            "indisponibili, confirmed) e quanto prima del via compaiono. Al massimo 25 chiamate RapidAPI, "
-            "nessuna scrittura a DB: il rapporto resta nella cronologia e nei log. Spento di default: "
-            "si usa con \"Esegui ora\". Richiede RAPIDAPI_KEY con il piano SportAPI7."
-        ),
-        "default_enabled": False,
-        "calls_api_sports": False,
-        "schedule_kind": "daily",
-        "job_history_type": "sportapi7_probe",
-        "cfg_fields": {"hour": "sportapi7_probe_hour", "minute": "sportapi7_probe_minute"},
-        "run_all_priority": 999,
-        "run_all_included": False,
+        # Nel giro manuale (2026-12-10), prima delle previsioni marcatori: le formazioni probabili servono a loro.
+        "run_all_priority": 80,
+        "run_all_included": True,
     },
 }
 

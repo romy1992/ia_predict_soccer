@@ -71,29 +71,11 @@ Stima a regime: circa 1.000–1.300 chiamate/mese (circa 10% del Pro), più l'av
 - Variabili: `SPORTAPI7_LINEUP_INTERVAL_MINUTES` (240), `SPORTAPI7_HORIZON_HOURS` (36),
   `SPORTAPI7_REFRESH_HOURS` (6), `SPORTAPI7_MAX_REQUESTS_PER_RUN` (80), `SPORTAPI7_RAPIDAPI_HOST`.
 
-## Sonda SportAPI7 (job `sportapi7_probe`)
+## Sonda SportAPI7 (rimossa il 2026-12-10)
 
-Le verifiche si fanno da Railway con la `RAPIDAPI_KEY` del servizio, non dalle sessioni cloud: la chiave non
-esce da Railway. Codice in `backend/src/service_ia/sportapi7/` (`client.py`, `competitions.py`, `probe.py`).
-
-- Job "Sonda SportAPI7" in Impostazioni, **spento di default**: si lancia con "Esegui ora" (endpoint
-  `POST /jobs/sportapi7-probe`, gira nel servizio `api`). Nessuna scrittura a DB.
-- Al massimo 25 chiamate (`SPORTAPI7_PROBE_MAX_REQUESTS`), circa 18–19 in un giro normale: 7 stagioni, 7 elenchi
-  `events/next/0`, 1 `events/last/0` di Serie A, 1 formazione ufficiale, fino a 3 formazioni delle partite in
-  arrivo nelle prossime 48 h.
-- Rapporto nella cronologia job e nei log del servizio `api`, riga `sportapi7_probe report=`:
-  - `tournaments`: stagione corrente per ogni ID, `name_ok` se il nome contiene la competizione attesa;
-  - `matches`: per lega, eventi abbinati alle nostre partite NS (stessi nomi, scarto massimo 36 h, una sola
-    corrispondenza), non abbinati con le nostre partite nella stessa fascia di 3 h (servono per gli alias),
-    `one_side` quando combacia una sola squadra (il caso che risolve la tabella squadre);
-  - `official_lineup`: ultima partita finita di Serie A, preferendo una a DB con la formazione API-Sports; campi
-    presenti e `vs_api_sports` (quanti `shortName` coincidono esatti, normalizzati, per nome completo, nessuno);
-  - `upcoming_lineups`: per le prime partite in arrivo, `found` (404 o no), `confirmed`, `hours_to_kickoff`.
-- Esito: chiave rifiutata (`not subscribed`) o quota mensile esaurita mettono il job in errore con il
-  messaggio di RapidAPI, e quello dice se la `RAPIDAPI_KEY` di Railway è quella del Pro.
-
-Per misurare quanto prima compaiono le probabili basta rilanciare la sonda a distanza di ore prima di una
-giornata; la misura stabile la darà il job vero, che salva l'ora del primo snapshot.
+Serviva solo a verificare la migrazione prima del job vero. Migrazione conclusa: job, endpoint
+`POST /jobs/sportapi7-probe` e `probe.py` eliminati. Per controllare SportAPI7 si leggono i rapporti del job
+"Formazioni probabili SportAPI7" nei log.
 
 ## Esito della sonda (2026-12-07, chiave Pro di prova su `api`)
 

@@ -143,7 +143,6 @@ from src.jobs.scheduler import (
     run_official_prediction_capture,
     run_closing_odds_capture,
     run_sportapi7_predicted_lineups,
-    run_sportapi7_probe,
     run_player_cards_predictions,
     run_player_cards_training,
     run_scorer_predictions,
@@ -1364,14 +1363,6 @@ def trigger_sportapi7_predicted_lineups(payload: JobScorerRequest, background_ta
                        details=run_sportapi7_predicted_lineups())
 
 
-@app.post("/jobs/sportapi7-probe", response_model=JobResponse)
-def trigger_sportapi7_probe(payload: JobScorerRequest, background_tasks: BackgroundTasks) -> JobResponse:
-    """"Esegui ora" della sonda SportAPI7 (migrazione formazioni). Il rapporto non contiene la chiave."""
-    if payload.async_run:
-        row = JobHistory().queue_job(job_type="sportapi7_probe", params={})
-        background_tasks.add_task(run_sportapi7_probe, job_id=row["job_id"])
-        return JobResponse(queued=True, message="SportAPI7 probe queued", details={"job_id": row["job_id"]})
-    return JobResponse(queued=False, message="SportAPI7 probe completed", details=run_sportapi7_probe())
 
 
 @app.get("/predicted-lineups/{fixture_id}")

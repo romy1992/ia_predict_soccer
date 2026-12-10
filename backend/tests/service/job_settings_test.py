@@ -188,7 +188,8 @@ def test_run_all_excludes_every_retrain_job():
 
     included = {d["job_id"] for d in list_job_definitions() if d["run_all_included"]}
     assert not included & {"ml_training", "scorer_training", "player_cards_training"}
-    assert {"scorer_predictions", "player_cards_predictions"} <= included
+    assert {"scorer_predictions", "player_cards_predictions", "data_sync_live", "sportapi7_predicted_lineups"} <= included
+    assert included == {d["job_id"] for d in list_job_definitions() if d["group"] != "retrain"}
 
 
 def test_retrain_tab_holds_exactly_the_three_training_jobs():

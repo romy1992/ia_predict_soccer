@@ -100,13 +100,12 @@ class TestBuildSchedulerJobsSeparation(unittest.TestCase):
                 "player_cards_predictions",
                 "player_cards_training",
                 "sportapi7_predicted_lineups",
-                "sportapi7_probe",
             },
         )
 
     def test_build_scheduler_uses_default_config_when_none_given(self):
         sched = scheduler_module.build_scheduler()
-        self.assertEqual(len(sched.get_jobs()), 18)
+        self.assertEqual(len(sched.get_jobs()), 17)
 
 
 class TestMaxInstancesAndCoalesce(unittest.TestCase):
