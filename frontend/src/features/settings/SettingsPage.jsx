@@ -324,7 +324,7 @@ export default function SettingsPage({
                 disabled={batchRun.active}
                 title={isRetrainTab
                   ? "Lancia in sequenza tutti i retrain di questa scheda (addestrano sul server) - indipendentemente dall'interruttore acceso/spento"
-                  : "Lancia in sequenza, in ordine di priorita', i job di questa scheda che si prestano a un giro manuale (esclusi Sync live e SportAPI7) - nessun addestramento - indipendentemente dall'interruttore acceso/spento, che riguarda solo l'esecuzione automatica dello scheduler"}
+                  : "Lancia in sequenza, in ordine di priorita', i job di questa scheda (nessun addestramento): quelli gia' inclusi in «Aggiorna tutto (ieri + prossimi giorni)» non ripartono da soli, e un job gia' in esecuzione non viene rilanciato ma atteso - indipendentemente dall'interruttore acceso/spento, che riguarda solo l'esecuzione automatica dello scheduler"}
               >
                 {batchRun.active
                   ? (batchHere ? "In corso..." : "Altro giro in corso...")
@@ -372,6 +372,12 @@ export default function SettingsPage({
                   )}
                 </strong>
                 <small className="muted">{job.description}</small>
+                {job.part_of && (
+                  <small className="muted">
+                    Gira gia' dentro «{jobs.find((j) => j.job_id === job.part_of)?.label || job.part_of}»: nel giro
+                    manuale non riparte da solo.
+                  </small>
+                )}
                 {runFeedback[job.job_id] && (
                   <small className={runFeedback[job.job_id].status === "error" ? "error-text" : "muted"}>
                     {runFeedback[job.job_id].message}

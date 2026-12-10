@@ -244,6 +244,8 @@ class JobSettingRow(BaseModel):
     run_all_included: bool = True
     # Scheda delle Impostazioni: "retrain" o "quotidiani" (vedi `job_settings.list_job_definitions`).
     group: str = "quotidiani"
+    # Job ombrello che lo esegue gia' al suo interno (es. "data_daily_refresh"), None se nessuno.
+    part_of: Optional[str] = None
     # Esecuzione in corso adesso (qualunque ne sia l'origine): {job_id, status, summary, started_at}.
     active_run: Optional[dict[str, Any]] = None
 

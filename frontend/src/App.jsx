@@ -138,6 +138,12 @@ export default function App() {
   const initialLoadStartedRef = useRef(false);
   const lastFilterQueryRef = useRef(`${todayIso()}|`);
   const [jobSettingsRows, setJobSettingsRows] = useState([]);
+  // Ultima lista job letta dal server (riletta ogni 5 s): porta `active_run` anche per i job partiti FUORI
+  // da questa pagina (app SportIAppero, scheduler, job annidati in "Aggiorna tutto (ieri + prossimi giorni)").
+  const jobSettingsRowsRef = useRef([]);
+  useEffect(() => {
+    jobSettingsRowsRef.current = jobSettingsRows;
+  }, [jobSettingsRows]);
   const [jobSettingsLoading, setJobSettingsLoading] = useState(false);
   const [jobSettingsError, setJobSettingsError] = useState("");
   const [jobSettingsSavingId, setJobSettingsSavingId] = useState(null);
@@ -163,6 +169,7 @@ export default function App() {
   useEffect(() => {
     jobRunRowsRef.current = jobRunRows;
   }, [jobRunRows]);
+
   const batchCancelRef = useRef(false);
   const [quotaPaused, setQuotaPaused] = useState(false);
   const [quotaPausedSince, setQuotaPausedSince] = useState(null);
@@ -687,6 +694,19 @@ export default function App() {
         // Gia' avviato altrove (es. un click manuale su "Esegui ora"
         // fatto prima di questo giro): non lo rilancia ne' lo aspetta,
         // passa oltre subito - evita di duplicare lo stesso job.
+        setBatchRun((prev) => ({ ...prev, completed: prev.completed + 1 }));
+        continue;
+      }
+      // Gia' in esecuzione fuori da questa pagina (app, scheduler, job annidato - 2026-12-10): non parte una
+      // seconda volta; il giro aspetta che finisca (la riga ne mostra l'avanzamento) e poi prosegue.
+      const isRunningOnServer = () => {
+        const row = jobSettingsRowsRef.current.find((r) => r.job_id === job.job_id);
+        return Boolean(row?.active_run && ["queued", "running"].includes(row.active_run.status));
+      };
+      if (isRunningOnServer()) {
+        while (!batchCancelRef.current && isRunningOnServer()) {
+          await new Promise((resolve) => setTimeout(resolve, 1500));
+        }
         setBatchRun((prev) => ({ ...prev, completed: prev.completed + 1 }));
         continue;
       }

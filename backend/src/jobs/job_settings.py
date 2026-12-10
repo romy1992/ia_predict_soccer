@@ -55,11 +55,11 @@ JOB_DEFINITIONS: dict[str, dict[str, Any]] = {
     "data_daily_refresh": {
         "label": "Aggiorna tutto (ieri + prossimi giorni)",
         "description": (
-            "Job schedulato equivalente al bottone 'Aggiorna tutto' della sidebar: in un colpo solo "
-            "importa risultati/statistiche/quote delle partite di IERI per tutti i campionati censiti "
-            "e sincronizza il calendario prossimo (aggiornando anche le partite gia' presenti a DB). "
-            "Si sovrappone in parte a 'Sync calendario prossimo': se entrambi attivi il calendario "
-            "prossimo viene aggiornato due volte al giorno (doppio consumo quota API-Sports)."
+            "Lo stesso aggiornamento del tasto 'Aggiorna tutto' dell'app: risultati di IERI, calendario e "
+            "quote dei prossimi giorni, settlement, rating squadre, Model Consensus, predizioni salvate, "
+            "PLAY ufficiali, formazioni probabili SportAPI7, marcatori e cartellini. I job inclusi qui "
+            "dentro non ripartono da soli nel giro manuale (niente doppioni) e nella loro riga si vede "
+            "comunque l'avanzamento."
         ),
         "default_enabled": True,
         "calls_api_sports": True,
@@ -77,10 +77,13 @@ JOB_DEFINITIONS: dict[str, dict[str, Any]] = {
         "schedule_kind": "interval_minutes",
         "job_history_type": "today_update",
         "cfg_fields": {"interval_minutes": "data_sync_interval_minutes"},
-        "run_all_priority": 10,
+        # Prima di "Aggiorna tutto (ieri + prossimi giorni)": le predizioni di oggi usano i dati appena scaricati.
+        "run_all_priority": 5,
         "run_all_included": True,
     },
     "data_settlement": {
+        # Gira dentro "Aggiorna tutto (ieri + prossimi giorni)": fuori dal giro manuale (2026-12-10).
+        "part_of": "data_daily_refresh",
         "label": "Settlement partite concluse",
         "description": (
             "Riconcilia le partite concluse per il settlement (dashboard/paper betting). "
@@ -96,9 +99,11 @@ JOB_DEFINITIONS: dict[str, dict[str, Any]] = {
         "job_history_type": "settlement",
         "cfg_fields": {"interval_minutes": "settlement_interval_minutes"},
         "run_all_priority": 20,
-        "run_all_included": True,
+        "run_all_included": False,
     },
     "data_future_sync": {
+        # Gira dentro "Aggiorna tutto (ieri + prossimi giorni)": fuori dal giro manuale (2026-12-10).
+        "part_of": "data_daily_refresh",
         "label": "Sync calendario prossimo",
         "description": "Importa le fixture future (solo status NS) nella finestra di giorni configurata.",
         "default_enabled": True,
@@ -107,7 +112,7 @@ JOB_DEFINITIONS: dict[str, dict[str, Any]] = {
         "job_history_type": "future_sync",
         "cfg_fields": {"hour": "future_sync_hour", "minute": "future_sync_minute"},
         "run_all_priority": 10,
-        "run_all_included": True,
+        "run_all_included": False,
     },
     "ml_training": {
         "group": "retrain",
@@ -158,6 +163,8 @@ JOB_DEFINITIONS: dict[str, dict[str, Any]] = {
         "run_all_included": True,
     },
     "prediction_snapshot_refresh": {
+        # Gira dentro "Aggiorna tutto (ieri + prossimi giorni)": fuori dal giro manuale (2026-12-10).
+        "part_of": "data_daily_refresh",
         "label": "Aggiorna predizioni salvate",
         "description": (
             "Ricalcola in background le predizioni delle partite non ancora disputate la cui "
@@ -174,9 +181,11 @@ JOB_DEFINITIONS: dict[str, dict[str, Any]] = {
         "job_history_type": "prediction_snapshot_refresh",
         "cfg_fields": {"interval_minutes": "prediction_snapshot_interval_minutes"},
         "run_all_priority": 50,
-        "run_all_included": True,
+        "run_all_included": False,
     },
     "team_rating_refresh": {
+        # Gira dentro "Aggiorna tutto (ieri + prossimi giorni)": fuori dal giro manuale (2026-12-10).
+        "part_of": "data_daily_refresh",
         "label": "Aggiorna rating squadre",
         "description": (
             "Ricalcola in background lo stato corrente (attacco/difesa/forma) di OGNI squadra "
@@ -191,9 +200,11 @@ JOB_DEFINITIONS: dict[str, dict[str, Any]] = {
         "job_history_type": "team_rating_refresh",
         "cfg_fields": {"interval_minutes": "team_rating_refresh_interval_minutes"},
         "run_all_priority": 30,
-        "run_all_included": True,
+        "run_all_included": False,
     },
     "model_consensus_refresh": {
+        # Gira dentro "Aggiorna tutto (ieri + prossimi giorni)": fuori dal giro manuale (2026-12-10).
+        "part_of": "data_daily_refresh",
         "label": "Aggiorna Model Consensus",
         "description": (
             "Ricalcola in background il Model Consensus (Direct Expert + Market/Odds Expert + "
@@ -209,9 +220,11 @@ JOB_DEFINITIONS: dict[str, dict[str, Any]] = {
         "job_history_type": "model_consensus_refresh",
         "cfg_fields": {"interval_minutes": "model_consensus_refresh_interval_minutes"},
         "run_all_priority": 40,
-        "run_all_included": True,
+        "run_all_included": False,
     },
     "official_prediction_capture": {
+        # Gira dentro "Aggiorna tutto (ieri + prossimi giorni)": fuori dal giro manuale (2026-12-10).
+        "part_of": "data_daily_refresh",
         "label": "Cattura PLAY ufficiali",
         "description": (
             "Registra nel Prediction Ledger le sole decisioni PLAY con modello production "
@@ -223,7 +236,7 @@ JOB_DEFINITIONS: dict[str, dict[str, Any]] = {
         "job_history_type": "official_prediction_capture",
         "cfg_fields": {"interval_minutes": "official_capture_interval_minutes"},
         "run_all_priority": 60,
-        "run_all_included": True,
+        "run_all_included": False,
     },
     "closing_odds_capture": {
         "label": "Quote di chiusura (CLV)",
@@ -243,6 +256,8 @@ JOB_DEFINITIONS: dict[str, dict[str, Any]] = {
         "run_all_included": True,
     },
     "scorer_predictions": {
+        # Gira dentro "Aggiorna tutto (ieri + prossimi giorni)": fuori dal giro manuale (2026-12-10).
+        "part_of": "data_daily_refresh",
         "label": "Predizioni marcatori",
         "description": (
             "Per le partite delle prime 5 leghe in partenza a breve scarica la formazione ufficiale "
@@ -256,7 +271,7 @@ JOB_DEFINITIONS: dict[str, dict[str, Any]] = {
         "job_history_type": "scorer_predictions",
         "cfg_fields": {"interval_minutes": "scorer_predictions_interval_minutes"},
         "run_all_priority": 85,
-        "run_all_included": True,
+        "run_all_included": False,
     },
     "scorer_training": {
         "group": "retrain",
@@ -279,6 +294,8 @@ JOB_DEFINITIONS: dict[str, dict[str, Any]] = {
         "run_all_included": False,
     },
     "player_cards_predictions": {
+        # Gira dentro "Aggiorna tutto (ieri + prossimi giorni)": fuori dal giro manuale (2026-12-10).
+        "part_of": "data_daily_refresh",
         "label": "Predizioni cartellini giocatori",
         "description": (
             "Per le partite in partenza a breve (stesse competizioni dei marcatori) usa la formazione "
@@ -293,7 +310,7 @@ JOB_DEFINITIONS: dict[str, dict[str, Any]] = {
         "job_history_type": "player_cards_predictions",
         "cfg_fields": {"interval_minutes": "player_cards_predictions_interval_minutes"},
         "run_all_priority": 87,
-        "run_all_included": True,
+        "run_all_included": False,
     },
     "player_cards_training": {
         "group": "retrain",
@@ -315,6 +332,8 @@ JOB_DEFINITIONS: dict[str, dict[str, Any]] = {
         "run_all_included": False,
     },
     "sportapi7_predicted_lineups": {
+        # Gira dentro "Aggiorna tutto (ieri + prossimi giorni)": fuori dal giro manuale (2026-12-10).
+        "part_of": "data_daily_refresh",
         "label": "Formazioni probabili SportAPI7",
         "description": (
             "Ogni 4 ore recupera da SportAPI7 le formazioni delle partite delle prossime 36 ore (prime 5 leghe e "
@@ -331,7 +350,7 @@ JOB_DEFINITIONS: dict[str, dict[str, Any]] = {
         "cfg_fields": {"interval_minutes": "sportapi7_lineup_interval_minutes"},
         # Nel giro manuale (2026-12-10), prima delle previsioni marcatori: le formazioni probabili servono a loro.
         "run_all_priority": 80,
-        "run_all_included": True,
+        "run_all_included": False,
     },
 }
 
@@ -465,6 +484,8 @@ def list_job_definitions(cfg: Optional[AppConfig] = None) -> list[dict[str, Any]
                 "run_all_included": bool(definition.get("run_all_included", True)),
                 # Scheda delle Impostazioni (2026-12-10): "retrain" (addestramenti) o "quotidiani" (tutto il resto).
                 "group": definition.get("group", "quotidiani"),
+                # Job ombrello che lo esegue gia' al suo interno (None se nessuno).
+                "part_of": definition.get("part_of"),
                 "active_run": (
                     {
                         "job_id": run.get("job_id"),

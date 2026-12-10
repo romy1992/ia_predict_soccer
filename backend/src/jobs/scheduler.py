@@ -304,14 +304,20 @@ def run_daily_refresh(
        non quotidiana ma entro 3 giorni), nessuna partita conclusa resta mai
        fuori dalla finestra.
 
-    4) ricalcola le predizioni salvate di tutti i mercati
+    4) aggiorna rating squadre e Model Consensus (`run_team_rating_refresh`,
+       `run_model_consensus_refresh`: scheda di analisi della partita);
+    5) ricalcola le predizioni salvate di tutti i mercati
        (`run_prediction_snapshot_refresh`: riusa le righe gia' calcolate se
-       quote/statistiche e modello non sono cambiati);
-    5) aggiorna le formazioni ufficiali e le predizioni dei marcatori
-       (`run_scorer_predictions`) e quelle dei gialli dei giocatori
-       (`run_player_cards_predictions`).
-    Le fasi 4 e 5 sono "morbide": se falliscono i dati importati restano e
-    l'errore finisce nell'avviso finale (`prediction_errors`).
+       quote/statistiche e modello non sono cambiati) e cattura le PLAY
+       ufficiali (`run_official_prediction_capture`);
+    6) formazioni probabili SportAPI7 (`run_sportapi7_predicted_lineups`),
+       poi formazioni ufficiali e predizioni dei marcatori
+       (`run_scorer_predictions`) e dei gialli (`run_player_cards_predictions`).
+    Dal 2026-12-10 il tasto "Aggiorna tutto" dell'app (SportIAppero) aggiorna cosi' TUTTO quello che l'app
+    mostra, anche con i job automatici spenti. Le fasi 4-6 sono "morbide": se falliscono i dati importati
+    restano e l'errore finisce nell'avviso finale (`prediction_errors`). Ogni fase scrive anche la propria
+    riga nello storico (stesso job_type del job singolo), quindi nelle Impostazioni si vede partire e
+    avanzare anche il job annidato.
 
     Le tre sotto-fasi restano loggate anche singolarmente in
     `best_models/jobs_history.jsonl` (job_type `daily_refresh_played` /
@@ -366,17 +372,25 @@ def run_daily_refresh(
                 seasons=seasons,
                 leagues=leagues,
             )
-            history.set_progress(job_id, 55, "Riconcilio le schedine")
+            history.set_progress(job_id, 50, "Riconcilio le schedine")
             settlement_report = run_manual_settlement(
                 seasons=seasons,
                 leagues=leagues,
             )
             prediction_errors: dict = {}
+            history.set_progress(job_id, 58, "Aggiorno i rating delle squadre")
+            ratings_report = _soft_phase("team_ratings", run_team_rating_refresh, prediction_errors)
+            history.set_progress(job_id, 64, "Aggiorno il Model Consensus")
+            consensus_report = _soft_phase("model_consensus", run_model_consensus_refresh, prediction_errors)
             history.set_progress(job_id, 70, "Aggiorno le predizioni salvate")
             predictions_report = _soft_phase("predictions", run_prediction_snapshot_refresh, prediction_errors)
-            history.set_progress(job_id, 85, "Aggiorno formazioni e marcatori")
+            history.set_progress(job_id, 78, "Catturo le PLAY ufficiali")
+            official_report = _soft_phase("official_plays", run_official_prediction_capture, prediction_errors)
+            history.set_progress(job_id, 84, "Aggiorno le formazioni probabili (SportAPI7)")
+            lineups_report = _soft_phase("predicted_lineups", run_sportapi7_predicted_lineups, prediction_errors)
+            history.set_progress(job_id, 90, "Aggiorno formazioni e marcatori")
             scorers_report = _soft_phase("scorers", run_scorer_predictions, prediction_errors)
-            history.set_progress(job_id, 92, "Aggiorno i cartellini dei giocatori")
+            history.set_progress(job_id, 95, "Aggiorno i cartellini dei giocatori")
             cards_report = _soft_phase("player_cards", run_player_cards_predictions, prediction_errors)
             summary = {
                 "progress_pct": 100,
@@ -387,7 +401,11 @@ def run_daily_refresh(
                 "played_matches": played_report,
                 "upcoming_matches": upcoming_report,
                 "settlement": settlement_report,
+                "team_ratings": ratings_report,
+                "model_consensus": consensus_report,
                 "predictions": predictions_report,
+                "official_plays": official_report,
+                "predicted_lineups": lineups_report,
                 "scorers": scorers_report,
                 "player_cards": cards_report,
                 "prediction_errors": prediction_errors,

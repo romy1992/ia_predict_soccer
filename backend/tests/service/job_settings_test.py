@@ -188,8 +188,15 @@ def test_run_all_excludes_every_retrain_job():
 
     included = {d["job_id"] for d in list_job_definitions() if d["run_all_included"]}
     assert not included & {"ml_training", "scorer_training", "player_cards_training"}
-    assert {"scorer_predictions", "player_cards_predictions", "data_sync_live", "sportapi7_predicted_lineups"} <= included
-    assert included == {d["job_id"] for d in list_job_definitions() if d["group"] != "retrain"}
+    # 2026-12-10: i job gia' eseguiti dentro "Aggiorna tutto (ieri + prossimi giorni)" non ripartono da soli.
+    defs = list_job_definitions()
+    assert included == {"data_sync_today", "data_daily_refresh", "data_sync_live", "closing_odds_capture",
+                        "data_quality_report"}
+    nested = {d["job_id"] for d in defs if d["part_of"] == "data_daily_refresh"}
+    assert {"scorer_predictions", "player_cards_predictions", "sportapi7_predicted_lineups",
+            "official_prediction_capture", "team_rating_refresh", "model_consensus_refresh",
+            "prediction_snapshot_refresh", "data_future_sync", "data_settlement"} == nested
+    assert included | nested == {d["job_id"] for d in defs if d["group"] != "retrain"}
 
 
 def test_retrain_tab_holds_exactly_the_three_training_jobs():

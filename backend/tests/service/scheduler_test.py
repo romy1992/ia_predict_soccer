@@ -72,6 +72,22 @@ def _fixed_datetime_class(fixed_now: datetime):
     return _FixedDateTime
 
 
+
+@contextlib.contextmanager
+def _nuove_fasi_daily_refresh(order=None):
+    """Le 4 fasi aggiunte il 2026-12-10 ad "Aggiorna tutto" (rating, consensus, PLAY ufficiali, formazioni
+    probabili): finte, con l'ordine registrato in `order` se passato."""
+    order = order if order is not None else []
+    with mock.patch.object(scheduler_module, "run_team_rating_refresh",
+                           side_effect=lambda: order.append("ratings") or {"teams": 1}), \
+         mock.patch.object(scheduler_module, "run_model_consensus_refresh",
+                           side_effect=lambda: order.append("consensus") or {"fixtures": 1}), \
+         mock.patch.object(scheduler_module, "run_official_prediction_capture",
+                           side_effect=lambda: order.append("official") or {"captured": 2}), \
+         mock.patch.object(scheduler_module, "run_sportapi7_predicted_lineups",
+                           side_effect=lambda: order.append("lineups") or {"fixtures": 3}):
+        yield order
+
 class TestBuildSchedulerJobsSeparation(unittest.TestCase):
     """OPS-01 (acceptance criteria): scheduler leggibile/configurabile, con
     job SEPARATI per data sync (frequenti) e training (indipendente) - mai
@@ -202,6 +218,7 @@ class TestJobTargetsAreCorrectAndIndependent(unittest.TestCase):
              mock.patch.object(scheduler_module, "run_prediction_snapshot_refresh", return_value={"computed": 4}), \
              mock.patch.object(scheduler_module, "run_scorer_predictions", return_value={"predicted": 9}), \
              mock.patch.object(scheduler_module, "run_player_cards_predictions", return_value={"predicted": 5}), \
+             _nuove_fasi_daily_refresh(), \
              mock.patch.object(
                  scheduler_module, "run_manual_settlement", return_value={"shadow_settled": 3}
              ) as settlement_mock:
@@ -233,10 +250,16 @@ class TestJobTargetsAreCorrectAndIndependent(unittest.TestCase):
              mock.patch.object(
                  scheduler_module, "run_player_cards_predictions",
                  side_effect=lambda: order.append("cards") or {"predicted": 5},
-             ):
+             ), \
+             _nuove_fasi_daily_refresh(order):
             result = scheduler_module.run_daily_refresh(seasons=[2026], leagues=[39], days_ahead=7)
 
-        self.assertEqual(order, ["future", "settle", "predictions", "scorers", "cards"])
+        # 2026-12-10: rating e consensus prima delle predizioni, PLAY ufficiali dopo, formazioni probabili prima
+        # dei marcatori: il tasto "Aggiorna tutto" dell'app aggiorna tutto quello che l'app mostra.
+        self.assertEqual(order, ["future", "settle", "ratings", "consensus", "predictions", "official",
+                                 "lineups", "scorers", "cards"])
+        self.assertEqual(result["official_plays"], {"captured": 2})
+        self.assertEqual(result["predicted_lineups"], {"fixtures": 3})
         self.assertEqual(result["predictions"], {"computed": 4})
         self.assertEqual(result["scorers"], {"predicted": 9})
         self.assertEqual(result["player_cards"], {"predicted": 5})
@@ -251,6 +274,7 @@ class TestJobTargetsAreCorrectAndIndependent(unittest.TestCase):
              mock.patch.object(scheduler_module, "run_manual_settlement", return_value={}), \
              mock.patch.object(scheduler_module, "run_prediction_snapshot_refresh", return_value={"computed": 1}), \
              mock.patch.object(scheduler_module, "run_player_cards_predictions", return_value={"predicted": 5}), \
+             _nuove_fasi_daily_refresh(), \
              mock.patch.object(scheduler_module, "run_scorer_predictions", side_effect=RuntimeError("quota")):
             result = scheduler_module.run_daily_refresh(seasons=[2026], leagues=[39], days_ahead=7)
 
