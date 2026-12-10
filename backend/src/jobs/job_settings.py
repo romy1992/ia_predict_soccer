@@ -110,6 +110,7 @@ JOB_DEFINITIONS: dict[str, dict[str, Any]] = {
         "run_all_included": True,
     },
     "ml_training": {
+        "group": "retrain",
         "label": "Retrain modelli ML",
         "description": "Riaddestra tutti i mercati con i dati piu' recenti (giornaliero).",
         "default_enabled": True,
@@ -260,6 +261,7 @@ JOB_DEFINITIONS: dict[str, dict[str, Any]] = {
         "run_all_included": True,
     },
     "scorer_training": {
+        "group": "retrain",
         "label": "Retrain modello marcatori",
         "description": (
             "Riaddestra il modello 'il giocatore segna' sui dati a DB (prime 5 leghe): confronta logistica, "
@@ -296,6 +298,7 @@ JOB_DEFINITIONS: dict[str, dict[str, Any]] = {
         "run_all_included": True,
     },
     "player_cards_training": {
+        "group": "retrain",
         "label": "Retrain modello cartellini giocatori",
         "description": (
             "Riaddestra il modello 'il giocatore prende un giallo' sui dati a DB: confronta logistica, "
@@ -478,6 +481,8 @@ def list_job_definitions(cfg: Optional[AppConfig] = None) -> list[dict[str, Any]
                 # frontend (stesso principio di `calls_api_sports`).
                 "run_all_priority": definition.get("run_all_priority", 999),
                 "run_all_included": bool(definition.get("run_all_included", True)),
+                # Scheda delle Impostazioni (2026-12-10): "retrain" (addestramenti) o "quotidiani" (tutto il resto).
+                "group": definition.get("group", "quotidiani"),
                 "active_run": (
                     {
                         "job_id": run.get("job_id"),

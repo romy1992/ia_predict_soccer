@@ -158,7 +158,7 @@ export default function App() {
   // pagina viene chiusa/ricaricata a meta' giro, il job in corso in quel
   // momento finisce comunque sul server, ma i successivi in coda NON
   // partono piu' - nessuno stato persistito lato server per riprenderli.
-  const [batchRun, setBatchRun] = useState({ active: false, total: 0, completed: 0, currentJobId: null, message: "" });
+  const [batchRun, setBatchRun] = useState({ active: false, group: null, total: 0, completed: 0, currentJobId: null, message: "" });
   const jobRunRowsRef = useRef(jobRunRows);
   useEffect(() => {
     jobRunRowsRef.current = jobRunRows;
@@ -645,7 +645,9 @@ export default function App() {
       setJobRunningId(null);
     }
   }, []);
-  const runAllJobsManuallyHandler = useCallback(async () => {
+  // Due giri manuali (2026-12-10), uno per scheda: "quotidiani" = job con `run_all_included` (dati e
+  // previsioni, MAI addestramenti); "retrain" = tutti i job di addestramento (`group === "retrain"`).
+  const runAllJobsManuallyHandler = useCallback(async (group = "quotidiani") => {
     if (batchRun.active) {
       return;
     }
@@ -658,11 +660,14 @@ export default function App() {
     // risparmiare quota mentre non si e' operativi) "Aggiorna tutto
     // manualmente" risulterebbe silenziosamente inutilizzabile.
     const queue = jobSettingsRows
-      .filter((job) => job.run_all_included)
+      .filter((job) => (group === "retrain"
+        ? job.group === "retrain"
+        : (job.group || "quotidiani") !== "retrain" && job.run_all_included))
       .sort((a, b) => (a.run_all_priority ?? 999) - (b.run_all_priority ?? 999));
     if (queue.length === 0) {
       setBatchRun({
         active: false,
+        group,
         total: 0,
         completed: 0,
         currentJobId: null,
@@ -671,7 +676,7 @@ export default function App() {
       return;
     }
     batchCancelRef.current = false;
-    setBatchRun({ active: true, total: queue.length, completed: 0, currentJobId: null, message: "" });
+    setBatchRun({ active: true, group, total: queue.length, completed: 0, currentJobId: null, message: "" });
     for (const job of queue) {
       if (batchCancelRef.current) {
         break;

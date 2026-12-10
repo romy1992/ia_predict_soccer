@@ -164,7 +164,7 @@ function BatchRunProgress({ batchRun, currentJobLabel, onStop }) {
     <div className="settings-batch-progress">
       <div className="panel-header">
         <strong>
-          Aggiorna tutto manualmente: {batchRun.completed}/{batchRun.total} completati
+          {batchRun.group === "retrain" ? "Retrain tutto manualmente" : "Aggiorna tutto manualmente"}: {batchRun.completed}/{batchRun.total} completati
           {currentJobLabel ? ` — in corso: ${currentJobLabel}` : ""}
         </strong>
         {onStop && (
@@ -212,7 +212,11 @@ export default function SettingsPage({
   quotaPaused,
   quotaPausedSince,
 }) {
-  const [tab, setTab] = useState("job");
+  // Schede (2026-12-10): "quotidiani" (dati e previsioni), "retrain" (addestramenti), "credenziali".
+  const [tab, setTab] = useState("quotidiani");
+  const isRetrainTab = tab === "retrain";
+  const visibleJobs = jobs.filter((job) => (isRetrainTab ? job.group === "retrain" : job.group !== "retrain"));
+  const batchHere = (batchRun.group || "quotidiani") === (isRetrainTab ? "retrain" : "quotidiani");
   const percentage = quota?.daily_used_percentage ?? null;
   const barWidth = Math.min(Math.max(percentage ?? 0, 0), 100);
   const barClass = quotaBarClass(percentage);
@@ -247,15 +251,19 @@ export default function SettingsPage({
       </section>
 
       <div className="tabs" role="tablist">
-        <button type="button" role="tab" aria-selected={tab === "job"} className={`tab ${tab === "job" ? "active" : ""}`} onClick={() => setTab("job")}>
-          Job e quota
+        <button type="button" role="tab" aria-selected={tab === "quotidiani"} className={`tab ${tab === "quotidiani" ? "active" : ""}`} onClick={() => setTab("quotidiani")}>
+          Job quotidiani
+        </button>
+        <button type="button" role="tab" aria-selected={tab === "retrain"} className={`tab ${tab === "retrain" ? "active" : ""}`} onClick={() => setTab("retrain")}>
+          Retrain modelli
         </button>
         <button type="button" role="tab" aria-selected={tab === "credenziali"} className={`tab ${tab === "credenziali" ? "active" : ""}`} onClick={() => setTab("credenziali")}>
           Credenziali e chiavi
         </button>
       </div>
 
-      {tab === "job" && (<>
+      {(tab === "quotidiani" || tab === "retrain") && (<>
+      {!isRetrainTab && (
       <section className="panel">
         <div className="panel-header">
           <h3>Quota giornaliera API-Sports</h3>
@@ -303,20 +311,24 @@ export default function SettingsPage({
           </div>
         )}
       </section>
-
+      )}
 
       <section className="panel settings-jobs-panel">
         <div className="panel-header">
-          <h3>Job automatici (scheduler)</h3>
+          <h3>{isRetrainTab ? "Retrain modelli" : "Job quotidiani (scheduler)"}</h3>
           <div className="panel-header-actions">
             {onRunAllJobs && (
               <button
                 className="btn-primary"
-                onClick={onRunAllJobs}
+                onClick={() => onRunAllJobs(isRetrainTab ? "retrain" : "quotidiani")}
                 disabled={batchRun.active}
-                title="Lancia in sequenza, in ordine di priorita', tutti i job che si prestano a un giro manuale (esclusi Retrain ML e Sync live) - indipendentemente dall'interruttore acceso/spento, che riguarda solo l'esecuzione automatica dello scheduler"
+                title={isRetrainTab
+                  ? "Lancia in sequenza tutti i retrain di questa scheda (addestrano sul server) - indipendentemente dall'interruttore acceso/spento"
+                  : "Lancia in sequenza, in ordine di priorita', i job di questa scheda che si prestano a un giro manuale (esclusi Sync live e SportAPI7) - nessun addestramento - indipendentemente dall'interruttore acceso/spento, che riguarda solo l'esecuzione automatica dello scheduler"}
               >
-                {batchRun.active ? "Aggiornamento in corso..." : "Aggiorna tutto manualmente"}
+                {batchRun.active
+                  ? (batchHere ? "In corso..." : "Altro giro in corso...")
+                  : isRetrainTab ? "Retrain tutto manualmente" : "Aggiorna tutto manualmente"}
               </button>
             )}
             <button className="btn-secondary" onClick={onRefreshJobs} disabled={isLoading}>
@@ -325,7 +337,7 @@ export default function SettingsPage({
           </div>
         </div>
         <BatchRunProgress
-          batchRun={batchRun}
+          batchRun={batchHere ? batchRun : { active: false }}
           currentJobLabel={jobs.find((job) => job.job_id === batchRun.currentJobId)?.label}
           onStop={onStopBatch}
         />
@@ -335,7 +347,7 @@ export default function SettingsPage({
           scheduler.
         </p>
 
-        {quotaPaused && (
+        {quotaPaused && !isRetrainTab && (
           <div className="error-box">
             ⏸️ I job che chiamano API-Sports (Aggiorna tutto/Sync oggi/Sync futuro/Sync live) sono stati messi
             automaticamente in pausa il {quotaPausedSince || "oggi"}: la quota giornaliera risultava esaurita al 100%.
@@ -348,7 +360,7 @@ export default function SettingsPage({
         {error && <div className="error-box">Errore: {error}</div>}
 
         <div className="settings-jobs-list">
-          {jobs.map((job) => (
+          {visibleJobs.map((job) => (
             <div className="settings-job-row" key={job.job_id}>
               <div className="settings-job-info">
                 <strong>
@@ -405,7 +417,7 @@ export default function SettingsPage({
               </label>
             </div>
           ))}
-          {jobs.length === 0 && !isLoading && <div className="empty-panel">Nessun job trovato.</div>}
+          {visibleJobs.length === 0 && !isLoading && <div className="empty-panel">Nessun job trovato.</div>}
         </div>
       </section>
       </>)}

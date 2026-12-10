@@ -189,3 +189,11 @@ def test_run_all_excludes_every_retrain_job():
     included = {d["job_id"] for d in list_job_definitions() if d["run_all_included"]}
     assert not included & {"ml_training", "scorer_training", "player_cards_training"}
     assert {"scorer_predictions", "player_cards_predictions"} <= included
+
+
+def test_retrain_tab_holds_exactly_the_three_training_jobs():
+    from src.jobs.job_settings import list_job_definitions
+
+    groups = {d["job_id"]: d["group"] for d in list_job_definitions()}
+    assert {j for j, g in groups.items() if g == "retrain"} == {"ml_training", "scorer_training", "player_cards_training"}
+    assert set(groups.values()) == {"retrain", "quotidiani"}
