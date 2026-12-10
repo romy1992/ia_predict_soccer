@@ -304,7 +304,7 @@ class PredictionSnapshotService:
         for market in markets_needing_compute:
             model_meta = model_meta_by_market.get(market)
             if not model_meta:
-                logging.info("Predizione fixture=%s mercato=%s saltata: nessun modello utilizzabile nel registry", fixture_id, market)
+                logging.debug("Predizione fixture=%s mercato=%s saltata: nessun modello utilizzabile nel registry", fixture_id, market)
                 continue
 
             # Il percorso del registry viene RISOLTO, non usato alla cieca:
@@ -320,7 +320,7 @@ class PredictionSnapshotService:
 
             frame = frames.get(source_by_market[market])
             if frame is None or frame.empty:
-                logging.info("Predizione fixture=%s mercato=%s saltata: nessuna riga di feature costruita", fixture_id, market)
+                logging.debug("Predizione fixture=%s mercato=%s saltata: nessuna riga di feature costruita", fixture_id, market)
                 continue
 
             selected_features = model_meta.get("feature_names") or []

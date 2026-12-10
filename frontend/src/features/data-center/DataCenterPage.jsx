@@ -14,6 +14,29 @@ function parseCsvInts(value) {
   return values.length > 0 ? values : undefined;
 }
 
+const ROME_TIME = new Intl.DateTimeFormat("it-IT", {
+  timeZone: "Europe/Rome",
+  day: "2-digit",
+  month: "2-digit",
+  year: "numeric",
+  hour: "2-digit",
+  minute: "2-digit",
+  second: "2-digit",
+});
+
+// Avvio del job (non l'ultimo aggiornamento della riga): cosi' «Aggiorna tutto» sta prima dei job che lancia.
+function jobStartIso(row) {
+  return row.started_at || row.queued_at || row.timestamp || "";
+}
+
+function formatJobTime(iso) {
+  if (!iso) {
+    return "-";
+  }
+  const date = new Date(iso);
+  return Number.isNaN(date.getTime()) ? iso : ROME_TIME.format(date);
+}
+
 function jobStatusClass(status) {
   const value = String(status || "").toLowerCase();
   if (["success", "completed", "ok", "done"].includes(value)) return "value-play";
@@ -47,6 +70,11 @@ export default function DataCenterPage({
   const [isSubmitting, setIsSubmitting] = useState(false);
 
   const parsedSeasons = useMemo(() => parseCsvInts(seasonsInput), [seasonsInput]);
+  // Dal piu' vecchio al piu' recente per ora di avvio.
+  const orderedJobs = useMemo(
+    () => [...jobsRows].sort((a, b) => (Date.parse(jobStartIso(a)) || 0) - (Date.parse(jobStartIso(b)) || 0)),
+    [jobsRows]
+  );
   const parsedLeagues = useMemo(() => parseCsvInts(leaguesInput), [leaguesInput]);
 
   // `isSubmitting` copre solo l'invio della POST (quasi istantaneo con
@@ -281,7 +309,7 @@ export default function DataCenterPage({
           <table className="table-cards">
             <thead>
               <tr>
-                <th>Timestamp</th>
+                <th>Avvio (ora italiana)</th>
                 <th>Job id</th>
                 <th>Tipo</th>
                 <th>Stato</th>
@@ -289,9 +317,9 @@ export default function DataCenterPage({
               </tr>
             </thead>
             <tbody>
-              {jobsRows.map((row, idx) => (
+              {orderedJobs.map((row, idx) => (
                 <tr key={`${row.job_id || "job"}-${idx}`}>
-                  <td data-label="Timestamp">{row.timestamp || "-"}</td>
+                  <td data-label="Avvio">{formatJobTime(jobStartIso(row))}</td>
                   <td data-label="Job id">{row.job_id || "-"}</td>
                   <td data-label="Tipo">{row.job_type || "-"}</td>
                   <td data-label="Stato"><span className={`value-badge ${jobStatusClass(row.status)}`}>{row.status || "-"}</span></td>

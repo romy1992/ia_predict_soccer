@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import itertools
 import logging
 import os
 import time
@@ -11,6 +12,10 @@ import requests
 from src.jobs.api_quota_state import record_quota_snapshot, record_status_snapshot
 from src.service_ia.config.app_config import load_app_config
 from src.service_ia.utility.resilience import CircuitBreaker, backoff_delay
+
+# Quota API-Sports nel log: la prima richiesta e poi una ogni QUOTA_LOG_EVERY.
+QUOTA_LOG_EVERY = 50
+_QUOTA_LOG_COUNTER = itertools.count()
 
 _RETRY_AFTER_CAP_SECONDS = 120.0
 
@@ -366,7 +371,9 @@ class ApiSportsProvider:
         minute_limit = int(response.headers.get("x-ratelimit-limit", 0) or 0)
         minute_remaining = int(response.headers.get("x-ratelimit-remaining", 0) or 0)
 
-        logging.info(
+        # Una riga a richiesta erano centinaia per giro: la quota completa resta nel pannello (snapshot sotto).
+        log = logging.info if next(_QUOTA_LOG_COUNTER) % QUOTA_LOG_EVERY == 0 else logging.debug
+        log(
             "API-Sports quota daily_remaining=%s/%s minute_remaining=%s/%s",
             remaining_daily,
             daily_limit,

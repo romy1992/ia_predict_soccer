@@ -49,10 +49,10 @@ from src.service_ia.training.model_registry import ModelRegistry
 from src.service_ia.training.train_multi_market import train_all_markets
 
 logging.basicConfig(level=logging.INFO)
-# Alcune basicConfig(level=DEBUG) nel codice accendono il DEBUG di botocore/urllib3: centinaia di righe per
-# ogni lettura dal bucket, oltre il limite di Railway (500 righe/s), che poi scarta anche i log utili.
-for _noisy in ("botocore", "boto3", "s3transfer", "urllib3"):
-    logging.getLogger(_noisy).setLevel(logging.WARNING)
+from src.log_noise import quiet_noisy_logs  # noqa: E402
+
+# Righe ripetitive (DEBUG di botocore, avvisi di scikit-learn) oltre il limite di Railway di 500 righe/s.
+quiet_noisy_logs()
 
 
 def _today_iso() -> str:
