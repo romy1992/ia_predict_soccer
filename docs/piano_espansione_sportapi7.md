@@ -9,7 +9,10 @@ Il giorno 11/12 restano 6.861 chiamate. Ogni rapporto dei job formazioni e stati
 - Ogni passo si chiude con il gate stessi fold (log loss, Brier, ECE, confronto col mercato dove esiste).
   Il modello di riferimento è sempre quello di produzione, addestrato su tutti i campionati.
 - Se un passo non migliora, si ferma lì e la quota passa al passo successivo.
-- Soglia di sicurezza: mai sotto 1.500 chiamate residue (riservate ai job di produzione).
+- La stessa chiave serve anche un altro progetto: 1.000 chiamate al mese restano sempre a lui.
+  I job si fermano da soli quando ne restano 1.000 (variabile `SPORTAPI7_QUOTA_RESERVE`, default 1000).
+- Margine per i job di produzione: altre 1.500 chiamate. Soglia totale da non pianificare: 2.500.
+- Il consumo si vede in Impostazioni, scheda «Quota mensile SportAPI7» (barra con il segno della riserva).
 - Addestramento in locale; i riaddestramenti in produzione li lancia l'utente con «Esegui ora».
 
 ## Consumo fisso della produzione (stima da verificare con `quota_remaining`)
@@ -20,7 +23,8 @@ Il giorno 11/12 restano 6.861 chiamate. Ogni rapporto dei job formazioni e stati
 | Statistiche partite finite (14 competizioni) | ~30-40 al giorno a regime |
 | Totale al mese | ~4.000-4.500 |
 
-Restano circa 10.000 chiamate al mese per espandersi.
+Restano circa 8.000 chiamate al mese per espandersi (15.000 − ~4.500 produzione − 1.000 altro progetto
+− 1.500 margine).
 
 ## Fase 0 — dicembre (quota quasi zero)
 
@@ -35,14 +39,14 @@ Restano circa 10.000 chiamate al mese per espandersi.
 8. Se il consumo reale lo permette, campioni piccoli (≤ 500 chiamate): statistiche di servizio del tennis
    e posizioni medie, solo per capire se valgono la Fase 1/2.
 
-## Fase 1 — gennaio, dal rinnovo (~9.500 chiamate)
+## Fase 1 — gennaio, dal rinnovo (~8.000 chiamate)
 
 | # | Passo | Chiamate | Serve a |
 |---|---|---|---|
 | 1 | Statistiche 2024/25 delle 14 competizioni | ~4.500 | Più storia per corner, gol attesi, cartellini; rifare i gate |
 | 2 | Mappa dei tiri 2024/25 dei top 5 | ~1.750 | Marcatori con il doppio dello storico, contro la base di tutti i campionati |
-| 3 | Quote storiche 1X2 del 1° tempo (top 5, 25/26) | ~1.800 | Modello 1X2 1° tempo confrontato col mercato |
-| 4 | Statistiche di servizio tennis (ace, doppi falli, break) su ~1.000 partite | ~1.000 | Feature per vincente, game e tie-break; mercati ace se ci sono le quote |
+| 3 | Quote storiche 1X2 del 1° tempo (Serie A, Premier, Liga 25/26) | ~1.000 | Modello 1X2 1° tempo confrontato col mercato |
+| 4 | Statistiche di servizio tennis (ace, doppi falli, break) su ~750 partite | ~750 | Feature per vincente, game e tie-break; mercati ace se ci sono le quote |
 
 ## Fase 2 — febbraio (espansione)
 

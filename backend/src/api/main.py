@@ -24,6 +24,7 @@ from src.api.schemas import (
     DataQualityResponse,
     DatabaseHealthResponse,
     ApiQuotaResponse,
+    SportApi7QuotaResponse,
     BettingStatisticsResponse,
     BetslipGenerateResponse,
     BetslipPoolResponse,
@@ -2265,6 +2266,40 @@ def post_settings_quota_refresh() -> ApiQuotaResponse:
             "Controllo reale su API-Sports non riuscito (rete/config): mostrato l'ultimo valore stimato noto."
         )
     return response
+
+
+def _sportapi7_quota_response(message: Optional[str] = None) -> SportApi7QuotaResponse:
+    from src.service_ia.sportapi7 import quota_state
+
+    data = quota_state.summary(quota_state.read_snapshot(), reserve=quota_state.reserve_calls())
+    if not data.get("available"):
+        message = message or 'Nessun valore registrato: clicca "Aggiorna" (1 chiamata) o attendi il prossimo giro dei job.'
+    elif data.get("renewed_since_snapshot"):
+        message = message or 'La quota si e\' rinnovata dopo l\'ultimo valore registrato: clicca "Aggiorna".'
+    return SportApi7QuotaResponse(**data, message=message)
+
+
+@app.get("/settings/sportapi7-quota", response_model=SportApi7QuotaResponse)
+def get_settings_sportapi7_quota() -> SportApi7QuotaResponse:
+    """Impostazioni: quota mensile SportAPI7 dall'ultimo valore salvato (job o "Aggiorna"). Nessuna chiamata."""
+    return _sportapi7_quota_response()
+
+
+@app.post("/settings/sportapi7-quota/refresh", response_model=SportApi7QuotaResponse)
+def post_settings_sportapi7_quota_refresh() -> SportApi7QuotaResponse:
+    """Bottone "Aggiorna": 1 chiamata reale a SportAPI7 (elenco stagioni Serie A) per leggere gli header
+    della quota. Solo su click, mai in polling."""
+    from src.service_ia.sportapi7 import quota_state
+    from src.service_ia.sportapi7.client import SportApi7Client, SportApi7Error
+
+    client = SportApi7Client(max_retries=1)
+    try:
+        client.seasons(23)
+    except SportApi7Error as exc:
+        if client.quota_remaining is None:
+            return _sportapi7_quota_response(f"Controllo su SportAPI7 non riuscito: {exc}")
+    quota_state.record_from_client(client)
+    return _sportapi7_quota_response()
 
 
 

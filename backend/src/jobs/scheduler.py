@@ -839,6 +839,8 @@ def run_sportapi7_predicted_lineups(job_id: Optional[str] = None) -> dict:
     import json
 
     from src.repository.base.repository_db import SessionLocal
+    from src.service_ia.sportapi7 import quota_state
+    from src.service_ia.sportapi7.client import SportApi7Client
     from src.service_ia.sportapi7.match_stats import sync_match_stats
     from src.service_ia.sportapi7.sync import sync_predicted_lineups
 
@@ -857,10 +859,17 @@ def run_sportapi7_predicted_lineups(job_id: Optional[str] = None) -> dict:
         )
         job_id = started["job_id"]
     start = time.perf_counter()
+    # La chiave e' condivisa con un altro progetto: i client si fermano alla sua riserva mensile.
+    reserve = quota_state.reserve_calls()
+    lineups_client = SportApi7Client(
+        reserve=reserve, known_remaining=quota_state.known_remaining(quota_state.read_snapshot())
+    )
+    stats_client: Optional[SportApi7Client] = None
     try:
         with SessionLocal() as session:
             report = sync_predicted_lineups(
                 session,
+                lineups_client,
                 now=datetime.now(timezone.utc),
                 horizon_hours=cfg.sportapi7_horizon_hours,
                 max_requests=cfg.sportapi7_max_requests_per_run,
@@ -868,11 +877,16 @@ def run_sportapi7_predicted_lineups(job_id: Optional[str] = None) -> dict:
             )
             # Statistiche delle partite finite (feature del modello corner): tetto di chiamate suo, mai bloccante.
             try:
-                report["match_stats"] = sync_match_stats(session, now=datetime.now(timezone.utc))
+                stats_client = SportApi7Client(reserve=reserve, known_remaining=lineups_client.quota_remaining)
+                report["match_stats"] = sync_match_stats(session, stats_client, now=datetime.now(timezone.utc))
             except Exception as exc:  # le formazioni sono gia' salvate
                 session.rollback()
                 logging.exception("sportapi7 match_stats fallito")
                 report["match_stats"] = {"errors": [{"message": str(exc)}]}
+        last_client = stats_client if stats_client is not None and stats_client.requests_made else lineups_client
+        if last_client.requests_made:
+            quota_state.record_from_client(last_client)
+        report["quota_reserve"] = reserve
         report["duration_seconds"] = time.perf_counter() - start
         logging.info("sportapi7_predicted_lineups report=%s", json.dumps(report, ensure_ascii=False, default=str))
         history.mark_success(job_id=job_id, summary=report)

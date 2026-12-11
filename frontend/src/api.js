@@ -493,6 +493,16 @@ export function refreshApiQuota() {
   return request("/settings/quota/refresh", { method: "POST" });
 }
 
+export function getSportApi7Quota() {
+  // Quota mensile SportAPI7: ultimo valore salvato da job o "Aggiorna", nessuna chiamata al provider.
+  return request("/settings/sportapi7-quota");
+}
+
+export function refreshSportApi7Quota() {
+  // 1 chiamata reale a SportAPI7: solo dal click su "Aggiorna".
+  return request("/settings/sportapi7-quota/refresh", { method: "POST" });
+}
+
 export function getModelDiagnostics({ markets, forceRefresh = false } = {}) {
   const params = new URLSearchParams();
   if (markets && markets.length > 0) {

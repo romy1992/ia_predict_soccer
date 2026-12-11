@@ -20,6 +20,7 @@ logging.basicConfig(level=logging.INFO)
 
 _CACHE_TTL_SECONDS = 5.0
 _ROWS_LOCK = threading.Lock()
+logger = logging.getLogger(__name__)
 
 
 # Mercati con un modello in production ma NON binari (3 esiti, distribuzione dei punteggi, fasce di gol): li
@@ -78,21 +79,54 @@ class ModelRegistry:
     def _invalidate_cache(cls, prefix: str) -> None:
         cls._ROWS_CACHE.pop(prefix, None)
 
+    # Prefissi con un aggiornamento in background gia' in corso.
+    _REFRESHING: set[str] = set()
+
     @classmethod
     def _list_rows(cls, prefix: str) -> list[Dict[str, Any]]:
         cached = cls._ROWS_CACHE.get(prefix)
-        if cached is not None and (monotonic() - cached[0]) < _CACHE_TTL_SECONDS:
+        if cached is not None:
+            if (monotonic() - cached[0]) >= _CACHE_TTL_SECONDS:
+                # Copia scaduta: la richiesta non aspetta il bucket (una GET
+                # per ogni run, 1-3 s misurati su /dashboard/day). Usa la
+                # copia che ha e la aggiorna in background; chi scrive in
+                # questo processo invalida la cache e rilegge subito.
+                cls._refresh_in_background(prefix)
             return cached[1]
 
         # La dashboard chiede registry e bundle insieme: senza il lock i
         # due thread scaricherebbero due volte l'intero prefisso.
         with _ROWS_LOCK:
             cached = cls._ROWS_CACHE.get(prefix)
-            if cached is not None and (monotonic() - cached[0]) < _CACHE_TTL_SECONDS:
+            if cached is not None:
                 return cached[1]
             rows = bucket_store.list_json(prefix)
             cls._ROWS_CACHE[prefix] = (monotonic(), rows)
             return rows
+
+    @classmethod
+    def _refresh_in_background(cls, prefix: str) -> None:
+        with _ROWS_LOCK:
+            if prefix in cls._REFRESHING:
+                return
+            cls._REFRESHING.add(prefix)
+        started = monotonic()
+
+        def _refresh() -> None:
+            try:
+                rows = bucket_store.list_json(prefix)
+                with _ROWS_LOCK:
+                    current = cls._ROWS_CACHE.get(prefix)
+                    # Un'invalidazione o una lettura piu' recente vincono.
+                    if current is not None and current[0] <= started:
+                        cls._ROWS_CACHE[prefix] = (monotonic(), rows)
+            except Exception:
+                logger.warning("Aggiornamento registro modelli in background fallito: %s", prefix, exc_info=True)
+            finally:
+                with _ROWS_LOCK:
+                    cls._REFRESHING.discard(prefix)
+
+        threading.Thread(target=_refresh, name="registry-refresh", daemon=True).start()
 
     def _run_key(self, run_id: str) -> str:
         return f"{self.runs_prefix}{run_id}.json"

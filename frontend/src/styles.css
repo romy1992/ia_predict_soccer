@@ -1614,6 +1614,16 @@ th {
   background: #c0392b;
 }
 
+/* Tacca della soglia (quota SportAPI7: riserva per l'altro progetto) */
+.quota-bar-threshold {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  width: 3px;
+  margin-left: -1px;
+  background: #2c3550;
+}
+
 .quota-meta {
   margin-top: 8px;
   font-size: 14px;

@@ -115,6 +115,12 @@ class SyncTest(unittest.TestCase):
         self.assertTrue(report["truncated"])
         self.assertIsNone(self.session.get(SportApi7MatchStats, 7001))
 
+    def test_reserve_for_other_project_stops_without_calls(self):
+        client = SportApi7Client(api_key="test", transport=self.transport, reserve=1000, known_remaining=1000)
+        report = sync_match_stats(self.session, client, now=NOW, seed_path=None)
+        self.assertTrue(report["truncated"] and report["stopped_for_reserve"])
+        self.assertEqual((self.transport.calls, report["errors"]), ([], []))
+
     def _seed_file(self, rows):
         import gzip
         import json

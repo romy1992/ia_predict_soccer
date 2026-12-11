@@ -329,6 +329,29 @@ class ApiQuotaResponse(BaseModel):
     message: Optional[str] = None
 
 
+
+class SportApi7QuotaResponse(BaseModel):
+    """Quota mensile SportAPI7 (RapidAPI) per Impostazioni.
+
+    `reserve_calls` sono le chiamate lasciate ogni mese all'altro progetto che usa la stessa chiave:
+    i job si fermano quando `remaining` scende a quel valore (`reserve_reached`). `usable_remaining`
+    e' quello che resta davvero a questa app. `reserve_threshold_percentage` e' il punto della barra
+    (consumo in %) in cui scatta la riserva."""
+
+    available: bool
+    monthly_limit: Optional[int] = None
+    remaining: Optional[int] = None
+    used: Optional[int] = None
+    used_percentage: Optional[float] = None
+    reserve_calls: int
+    usable_remaining: Optional[int] = None
+    reserve_threshold_percentage: Optional[float] = None
+    reserve_reached: bool = False
+    reset_at: Optional[str] = None
+    renewed_since_snapshot: bool = False
+    updated_at: Optional[str] = None
+    message: Optional[str] = None
+
 class MetricsResponse(BaseModel):
     market: str
     latest: Optional[dict[str, Any]] = None

@@ -110,6 +110,59 @@ function JobScheduleEditor({ job, saving, onSave, onReset }) {
   );
 }
 
+/**
+ * Quota mensile SportAPI7 (2026-12-11). La chiave RapidAPI e' condivisa con un altro progetto: ogni mese
+ * gli restano `reserve_calls` chiamate e i job si fermano li'. La tacca sulla barra segna quella soglia.
+ */
+export function SportApi7QuotaPanel({ quota, loading, error, onRefresh }) {
+  const ok = Boolean(quota?.available);
+  const percentage = ok ? quota.used_percentage : null;
+  const threshold = ok ? quota.reserve_threshold_percentage : null;
+  const barClass = !ok ? "" : quota.reserve_reached ? "danger" : percentage >= 80 ? "warning" : "ok";
+  const fmt = (value) => (typeof value === "number" ? value.toLocaleString("it-IT") : "?");
+  const date = (iso) => (iso ? new Date(iso).toLocaleString("it-IT", { dateStyle: "short", timeStyle: "short" }) : "n/d");
+  return (
+    <section className="panel" aria-label="Quota mensile SportAPI7">
+      <div className="panel-header">
+        <h3>Quota mensile SportAPI7</h3>
+        {onRefresh && (
+          <button className="btn-secondary" onClick={onRefresh} disabled={loading} title="Consuma 1 chiamata SportAPI7">
+            {loading ? "Verifica in corso..." : "Aggiorna"}
+          </button>
+        )}
+      </div>
+      <p className="muted">
+        Formazioni probabili e statistiche partita. La stessa chiave serve anche un altro progetto: ogni mese gli
+        restano <strong>{fmt(quota?.reserve_calls ?? 1000)}</strong> chiamate e i job si fermano a quella soglia.
+      </p>
+      {error && <div className="error-box">Errore: {error}</div>}
+      {ok ? (
+        <>
+          <div className="quota-bar">
+            <div className={`quota-bar-fill ${barClass}`} style={{ width: `${Math.min(Math.max(percentage ?? 0, 0), 100)}%` }} />
+            {typeof threshold === "number" && (
+              <div className="quota-bar-threshold" style={{ left: `${threshold}%` }} title="Soglia: riserva per l'altro progetto" />
+            )}
+          </div>
+          <div className="quota-meta">
+            <strong>{percentage}%</strong> usata &middot; {fmt(quota.used)} / {fmt(quota.monthly_limit)} chiamate &middot;{" "}
+            {fmt(quota.remaining)} rimaste, di cui <strong>{fmt(quota.usable_remaining)}</strong> per questa app
+          </div>
+          <small className="muted">
+            {quota.reserve_reached
+              ? "Soglia raggiunta: i job SportAPI7 sono fermi fino al rinnovo. "
+              : `Soglia a ${fmt(quota.monthly_limit - quota.reserve_calls)} chiamate usate. `}
+            Rinnovo: {date(quota.reset_at)} &middot; ultimo aggiornamento: {date(quota.updated_at)}
+            {quota.message ? ` — ${quota.message}` : ""}
+          </small>
+        </>
+      ) : (
+        <div className="info-box">{quota?.message || "Nessun valore registrato."}</div>
+      )}
+    </section>
+  );
+}
+
 function quotaBarClass(percentage) {
   if (percentage === null || percentage === undefined) {
     return "";
@@ -211,6 +264,10 @@ export default function SettingsPage({
   onRefreshQuota,
   quotaPaused,
   quotaPausedSince,
+  sportApi7Quota,
+  sportApi7QuotaLoading,
+  sportApi7QuotaError,
+  onRefreshSportApi7Quota,
 }) {
   // Schede (2026-12-10): "quotidiani" (dati e previsioni), "retrain" (addestramenti), "credenziali".
   const [tab, setTab] = useState("quotidiani");
@@ -240,6 +297,21 @@ export default function SettingsPage({
           {quota?.available && (
             <div className="quota-bar">
               <div className={`quota-bar-fill ${barClass}`} style={{ width: `${barWidth}%` }} />
+            </div>
+          )}
+        </article>
+        <article className="stat-card">
+          <span>Quota SportAPI7 (mese)</span>
+          <strong>
+            {sportApi7Quota?.available ? `${(sportApi7Quota.usable_remaining ?? 0).toLocaleString("it-IT")} disponibili` : "n/d"}
+          </strong>
+          {sportApi7Quota?.available && (
+            <div className="quota-bar">
+              <div
+                className={`quota-bar-fill ${sportApi7Quota.reserve_reached ? "danger" : sportApi7Quota.used_percentage >= 80 ? "warning" : "ok"}`}
+                style={{ width: `${Math.min(Math.max(sportApi7Quota.used_percentage ?? 0, 0), 100)}%` }}
+              />
+              <div className="quota-bar-threshold" style={{ left: `${sportApi7Quota.reserve_threshold_percentage}%` }} />
             </div>
           )}
         </article>
@@ -311,6 +383,15 @@ export default function SettingsPage({
           </div>
         )}
       </section>
+      )}
+
+      {!isRetrainTab && (
+        <SportApi7QuotaPanel
+          quota={sportApi7Quota}
+          loading={sportApi7QuotaLoading}
+          error={sportApi7QuotaError}
+          onRefresh={onRefreshSportApi7Quota}
+        />
       )}
 
       <section className="panel settings-jobs-panel">

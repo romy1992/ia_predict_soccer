@@ -31,6 +31,10 @@ class SportApi7QuotaError(SportApi7Error):
     """429 per quota mensile esaurita: riprovare non serve."""
 
 
+class SportApi7ReserveError(SportApi7QuotaError):
+    """Rimaste <= riserva per l'altro progetto che usa la stessa chiave: il client non chiama piu'."""
+
+
 class SportApi7UnavailableError(SportApi7Error):
     """429 (limite al secondo) o 5xx ancora in corso dopo i retry."""
 
@@ -46,6 +50,8 @@ class SportApi7Client:
         backoff_seconds: float = 1.0,
         transport: Optional[Callable[..., tuple[int, Any]]] = None,
         sleep: Callable[[float], None] = time.sleep,
+        reserve: int = 0,
+        known_remaining: Optional[int] = None,
     ):
         self.api_key = os.environ.get("RAPIDAPI_KEY", "") if api_key is None else api_key
         self.host = (host or os.environ.get("SPORTAPI7_RAPIDAPI_HOST") or DEFAULT_HOST).strip()
@@ -55,8 +61,13 @@ class SportApi7Client:
         self._transport = transport or self._http_transport
         self._sleep = sleep
         self.requests_made = 0
-        # Chiamate rimaste nel mese (header RapidAPI dell'ultima risposta); None finche' non arriva.
-        self.quota_remaining: Optional[int] = None
+        # Chiamate rimaste nel mese (header RapidAPI dell'ultima risposta, o l'ultimo valore salvato
+        # passato in `known_remaining`); None finche' non si sa.
+        self.quota_remaining: Optional[int] = known_remaining
+        self.quota_limit: Optional[int] = None
+        self.quota_reset_seconds: Optional[int] = None
+        # Chiamate da lasciare all'altro progetto che usa la stessa chiave (0 = nessun limite).
+        self.reserve = max(int(reserve), 0)
         self._cache: dict[str, Any] = {}
 
     def seasons(self, unique_tournament_id: int) -> Any:
@@ -81,6 +92,10 @@ class SportApi7Client:
             raise SportApi7AuthError("RAPIDAPI_KEY non configurata")
         if path in self._cache:
             return self._cache[path]
+        if self.reserve and self.quota_remaining is not None and self.quota_remaining <= self.reserve:
+            raise SportApi7ReserveError(
+                f"SportAPI7: restano {self.quota_remaining} chiamate, riserva per l'altro progetto {self.reserve}"
+            )
 
         last_status = None
         for attempt in range(1, self.max_retries + 1):
@@ -124,14 +139,23 @@ class SportApi7Client:
         except requests.RequestException as exc:
             logger.warning("SportAPI7 rete path=%s err=%s", path, type(exc).__name__)
             return 503, None
-        remaining = response.headers.get("X-Ratelimit-Requests-Remaining")
-        if remaining is not None and str(remaining).strip().lstrip("-").isdigit():
-            self.quota_remaining = int(remaining)
+        remaining = _header_int(response.headers, "X-Ratelimit-Requests-Remaining")
+        if remaining is not None:
+            self.quota_remaining = remaining
+        self.quota_limit = _header_int(response.headers, "X-Ratelimit-Requests-Limit") or self.quota_limit
+        reset = _header_int(response.headers, "X-Ratelimit-Requests-Reset")
+        self.quota_reset_seconds = reset if reset is not None else self.quota_reset_seconds
         try:
             body = response.json()
         except ValueError:
             body = None
         return response.status_code, body
+
+
+def _header_int(headers: Any, name: str) -> Optional[int]:
+    value = headers.get(name)
+    text = str(value).strip() if value is not None else ""
+    return int(text) if text.lstrip("-").isdigit() else None
 
 
 def _detail(payload: Any) -> str:

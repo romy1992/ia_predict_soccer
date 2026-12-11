@@ -30,7 +30,13 @@ from src.service_ia.predicted_lineups.store import load_bundles, lineup_hash, pl
 from src.service_ia.predicted_lineups.validate import assess
 from src.service_ia.model.match import Match
 from src.service_ia.scorer.prediction_service import SCORER_LEAGUES
-from src.service_ia.sportapi7.client import SportApi7AuthError, SportApi7Client, SportApi7Error, SportApi7QuotaError
+from src.service_ia.sportapi7.client import (
+    SportApi7AuthError,
+    SportApi7Client,
+    SportApi7Error,
+    SportApi7QuotaError,
+    SportApi7ReserveError,
+)
 from src.service_ia.sportapi7.competitions import BY_LEAGUE, Competition
 from src.service_ia.sportapi7.mapping import match_events
 from src.service_ia.sportapi7.models import SportApi7MatchMap, SportApi7Season, SportApi7TeamMap
@@ -232,6 +238,9 @@ def sync_predicted_lineups(
                 report["errors"].append({"fixture_id": fixture_id, "message": type(exc).__name__})
     except _Budget:
         report["truncated"] = True
+    except SportApi7ReserveError:  # quota scesa alla riserva dell'altro progetto: stop, previsioni comunque
+        report["truncated"] = True
+        report["stopped_for_reserve"] = True
     _predict_pending(session, pending, now, report, scorer_bundle, cards_bundle)
     report["requests"] = client.requests_made
     report["quota_remaining"] = client.quota_remaining

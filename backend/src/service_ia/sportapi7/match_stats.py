@@ -28,6 +28,7 @@ from src.service_ia.sportapi7.client import (
     SportApi7Client,
     SportApi7Error,
     SportApi7QuotaError,
+    SportApi7ReserveError,
 )
 from src.service_ia.sportapi7.competitions import STATS_COMPETITIONS
 from src.service_ia.sportapi7.mapping import match_events
@@ -212,6 +213,9 @@ def sync_match_stats(
             report["saved" if parsed["home"] else "empty"] += 1
     except _Budget:
         report["truncated"] = True
+    except SportApi7ReserveError:  # quota scesa alla riserva dell'altro progetto
+        report["truncated"] = True
+        report["stopped_for_reserve"] = True
     except (SportApi7AuthError, SportApi7QuotaError) as exc:
         report["errors"].append({"message": str(exc)})
     report["requests"] = client.requests_made

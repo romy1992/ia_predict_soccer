@@ -27,6 +27,8 @@ import {
   recomputeMatchPredictions,
   refreshDayPredictions,
   refreshApiQuota,
+  getSportApi7Quota,
+  refreshSportApi7Quota,
   runJobNow,
   saveBetslipGeneration,
   triggerDailyRefresh,
@@ -176,6 +178,9 @@ export default function App() {
   const [apiQuota, setApiQuota] = useState(null);
   const [apiQuotaLoading, setApiQuotaLoading] = useState(false);
   const [apiQuotaError, setApiQuotaError] = useState("");
+  const [sportApi7Quota, setSportApi7Quota] = useState(null);
+  const [sportApi7QuotaLoading, setSportApi7QuotaLoading] = useState(false);
+  const [sportApi7QuotaError, setSportApi7QuotaError] = useState("");
   const [lastRefresh, setLastRefresh] = useState("");
   const [selectedFixtureId, setSelectedFixtureId] = useState(null);
   const [matchDetail, setMatchDetail] = useState(null);
@@ -1077,12 +1082,28 @@ export default function App() {
     }
     loadModelDiagnostics().catch(() => {});
   }, [activePage, modelDiagnosticsReport, loadModelDiagnostics]);
+  const loadSportApi7Quota = useCallback(async (live = false) => {
+    // live=false: ultimo valore salvato (nessuna chiamata); live=true: "Aggiorna", 1 chiamata a SportAPI7.
+    setSportApi7QuotaLoading(true);
+    setSportApi7QuotaError("");
+    try {
+      const payload = live ? await refreshSportApi7Quota() : await getSportApi7Quota();
+      setSportApi7Quota(payload);
+      return payload;
+    } catch (err) {
+      setSportApi7QuotaError(err instanceof Error ? err.message : String(err));
+      return null;
+    } finally {
+      setSportApi7QuotaLoading(false);
+    }
+  }, []);
   useEffect(() => {
     if (activePage !== "settings") {
       return undefined;
     }
     loadJobSettings().catch(() => {});
     loadApiQuota().catch(() => {});
+    loadSportApi7Quota(false);
     // Polling leggero SOLO mentre la pagina Impostazioni e' aperta: rilegge
     // SEMPRE la cache locale (loadApiQuota -> GET /settings/quota), MAI un
     // controllo live su API-Sports - nessuna chiamata reale viene consumata
@@ -1091,6 +1112,7 @@ export default function App() {
     // (refreshApiQuotaLive -> POST /settings/quota/refresh).
     const timer = setInterval(() => {
       loadApiQuota().catch(() => {});
+      loadSportApi7Quota(false);
     }, 30000);
     // Job in corso lanciati da fuori (es. "Aggiorna tutto" dell'app): la lista porta `active_run` per
     // ogni job, quindi basta rileggerla ogni pochi secondi (lettura di un solo file, nessuna chiamata
@@ -1104,7 +1126,7 @@ export default function App() {
       clearInterval(timer);
       clearInterval(jobsTimer);
     };
-  }, [activePage, loadJobSettings, loadApiQuota]);
+  }, [activePage, loadJobSettings, loadApiQuota, loadSportApi7Quota]);
   async function handleImport() {
     try {
       const data = await triggerImport(asyncRun);
@@ -1307,6 +1329,10 @@ export default function App() {
       quotaLoading: apiQuotaLoading,
       quotaError: apiQuotaError,
       onRefreshQuota: refreshApiQuotaLive,
+      sportApi7Quota,
+      sportApi7QuotaLoading,
+      sportApi7QuotaError,
+      onRefreshSportApi7Quota: () => loadSportApi7Quota(true),
       quotaPaused,
       quotaPausedSince,
     },
