@@ -26,7 +26,9 @@ from src.ml.markets.corner_model.training import default_estimator
 from src.service_ia.model.match import Base, Match
 from src.service_ia.sportapi7.client import SportApi7Client
 from src.service_ia.sportapi7.match_stats import (
+    SEED_PATH,
     parse_match_statistics,
+    seed_match_stats,
     sync_match_stats,
 )
 from src.service_ia.sportapi7.models import (
@@ -99,23 +101,50 @@ class SyncTest(unittest.TestCase):
         self.client = SportApi7Client(api_key="test", transport=self.transport, sleep=lambda _s: None)
 
     def test_maps_and_saves_stats_once(self):
-        report = sync_match_stats(self.session, self.client, now=NOW)
+        report = sync_match_stats(self.session, self.client, now=NOW, seed_path=None)
         self.assertEqual((report["fixtures"], report["mapped"], report["saved"]), (1, 1, 1))
         row = self.session.get(SportApi7MatchStats, 7001)
         self.assertEqual((row.fixture_id, row.home["corners"], row.away["corners"]), (10, 8.0, 3.0))
         self.assertEqual(self.session.get(SportApi7MatchMap, 10).event_id, 7001)
         calls = len(self.transport.calls)
-        again = sync_match_stats(self.session, SportApi7Client(api_key="test", transport=self.transport), now=NOW)
+        again = sync_match_stats(self.session, SportApi7Client(api_key="test", transport=self.transport), now=NOW, seed_path=None)
         self.assertEqual((again["fixtures"], len(self.transport.calls)), (0, calls))  # gia' salvata: nessuna chiamata
 
     def test_budget_stops_before_statistics(self):
-        report = sync_match_stats(self.session, self.client, now=NOW, max_requests=2)
+        report = sync_match_stats(self.session, self.client, now=NOW, max_requests=2, seed_path=None)
         self.assertTrue(report["truncated"])
         self.assertIsNone(self.session.get(SportApi7MatchStats, 7001))
 
+    def _seed_file(self, rows):
+        import gzip
+        import json
+        import tempfile
+        from pathlib import Path
+
+        path = Path(tempfile.mkdtemp()) / "seed.jsonl.gz"
+        with gzip.open(path, "wt", encoding="utf-8") as fh:
+            for r in rows:
+                fh.write(json.dumps(r) + "\n")
+        return path
+
+    def test_seed_inserisce_solo_le_mancanti_e_evita_le_chiamate(self):
+        path = self._seed_file([{"e": 7001, "f": 10, "h": {"corners": 5.0}, "a": {"corners": 2.0}},
+                                {"e": 7002, "f": 12, "h": {}, "a": {}}])
+        self.session.add(SportApi7MatchStats(event_id=7002, fixture_id=12, home={"x": 1}, away={}))
+        self.session.commit()
+        report = sync_match_stats(self.session, self.client, now=NOW, seed_path=path)
+        self.assertEqual((report["seeded"], report["fixtures"], len(self.transport.calls)), (1, 0, 0))
+        self.assertEqual(self.session.get(SportApi7MatchStats, 7001).home["corners"], 5.0)
+        self.assertEqual(self.session.get(SportApi7MatchStats, 7002).home, {"x": 1})  # mai sovrascritta
+        self.assertEqual(seed_match_stats(self.session, now=NOW, path=path), 0)
+
+    def test_seed_file_del_repo_leggibile(self):
+        self.assertTrue(SEED_PATH.exists())
+        self.assertGreater(seed_match_stats(self.session, now=NOW), 5000)
+
     def test_missing_statistics_saved_empty_and_not_requested_again(self):
         del self.transport.routes["/api/v1/event/7001/statistics"]
-        report = sync_match_stats(self.session, self.client, now=NOW)
+        report = sync_match_stats(self.session, self.client, now=NOW, seed_path=None)
         self.assertEqual(report["empty"], 1)
         self.assertEqual(self.session.get(SportApi7MatchStats, 7001).home, {})
 

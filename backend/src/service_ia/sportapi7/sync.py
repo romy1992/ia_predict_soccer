@@ -234,6 +234,7 @@ def sync_predicted_lineups(
         report["truncated"] = True
     _predict_pending(session, pending, now, report, scorer_bundle, cards_bundle)
     report["requests"] = client.requests_made
+    report["quota_remaining"] = client.quota_remaining
     return report
 
 

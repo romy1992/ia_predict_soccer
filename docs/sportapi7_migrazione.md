@@ -79,6 +79,11 @@ Liga Portugal, Pro League, Conference League, Coppa Italia), abbinate con le pag
 `event/{id}/statistics` in `sportapi7_match_stats` (`match_stats.py`, migrazione 9c1d4e7f2a35). Partita senza
 statistiche: riga vuota, non si richiede piu'. Regime: circa 50-90 chiamate al giorno.
 
+Le 5.477 partite gia' scaricate per la prova locale stanno in `src/service_ia/sportapi7/data/match_stats_seed.jsonl.gz`:
+a ogni giro il job inserisce quelle che mancano a DB (`seed_match_stats`, idempotente, 0 chiamate, mai sovrascrive),
+cosi' la produzione ha subito lo stesso storico della prova senza ~5.500 chiamate. Il rapporto del job ha
+`quota_remaining` (formazioni e statistiche): le chiamate rimaste nel mese secondo l'header RapidAPI.
+
 Uso: `src/ml/features/sportapi7_form.py` (media ultime 10 partite precedenti al via, almeno 3, ultima entro 120 giorni)
 da' corner, cross tentati e tocchi in area avversaria di casa e trasferta allo stadio 1 del modello corner
 (`training.default_estimator`). Prova locale (stagioni 25/26 e 26/27, 5.477 partite, gate reale stessi fold):

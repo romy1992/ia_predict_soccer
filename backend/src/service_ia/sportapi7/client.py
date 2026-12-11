@@ -55,6 +55,8 @@ class SportApi7Client:
         self._transport = transport or self._http_transport
         self._sleep = sleep
         self.requests_made = 0
+        # Chiamate rimaste nel mese (header RapidAPI dell'ultima risposta); None finche' non arriva.
+        self.quota_remaining: Optional[int] = None
         self._cache: dict[str, Any] = {}
 
     def seasons(self, unique_tournament_id: int) -> Any:
@@ -122,6 +124,9 @@ class SportApi7Client:
         except requests.RequestException as exc:
             logger.warning("SportAPI7 rete path=%s err=%s", path, type(exc).__name__)
             return 503, None
+        remaining = response.headers.get("X-Ratelimit-Requests-Remaining")
+        if remaining is not None and str(remaining).strip().lstrip("-").isdigit():
+            self.quota_remaining = int(remaining)
         try:
             body = response.json()
         except ValueError:

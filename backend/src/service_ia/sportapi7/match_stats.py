@@ -12,8 +12,11 @@ piu'. Ogni risposta, 404 compreso, consuma quota.
 
 from __future__ import annotations
 
+import gzip
+import json
 import logging
 from datetime import datetime, timedelta
+from pathlib import Path
 from typing import Any, Optional
 
 from sqlalchemy import select
@@ -38,6 +41,9 @@ from src.service_ia.sportapi7.parse import parse_events
 logger = logging.getLogger(__name__)
 
 FINISHED = ("FT", "AET", "PEN")
+# Statistiche gia' scaricate (backfill del 2026-12-11, 14 competizioni, stagioni 2025/26 e 2026/27): caricate
+# una volta da qui invece di richiederle di nuovo alla API (~5.500 chiamate risparmiate).
+SEED_PATH = Path(__file__).with_name("data") / "match_stats_seed.jsonl.gz"
 LOOKBACK_DAYS = 75
 MAX_REQUESTS_PER_RUN = 120
 MAX_EVENT_PAGES = 4
@@ -97,6 +103,29 @@ def _events_since(client: SportApi7Client, tournament: int, season: int, since: 
     return events
 
 
+def seed_match_stats(session: Session, *, now: datetime, path: Path = SEED_PATH) -> int:
+    """Inserisce le statistiche del file che mancano a DB (per partita o per evento). Idempotente, 0 chiamate."""
+    if not path.exists():
+        return 0
+    with gzip.open(path, "rt", encoding="utf-8") as fh:
+        rows = [json.loads(line) for line in fh if line.strip()]
+    have_fixtures = set(session.execute(select(SportApi7MatchStats.fixture_id)).scalars())
+    have_events = set(session.execute(select(SportApi7MatchStats.event_id)).scalars())
+    added = 0
+    for row in rows:
+        fixture_id, event_id = int(row["f"]), int(row["e"])
+        if fixture_id in have_fixtures or event_id in have_events:
+            continue
+        session.add(SportApi7MatchStats(event_id=event_id, fixture_id=fixture_id, home=row["h"] or {},
+                                        away=row["a"] or {}, fetched_at=now))
+        have_fixtures.add(fixture_id)
+        have_events.add(event_id)
+        added += 1
+    if added:
+        session.commit()
+    return added
+
+
 def sync_match_stats(
     session: Session,
     client: Optional[SportApi7Client] = None,
@@ -104,12 +133,18 @@ def sync_match_stats(
     now: datetime,
     lookback_days: int = LOOKBACK_DAYS,
     max_requests: int = MAX_REQUESTS_PER_RUN,
+    seed_path: Optional[Path] = SEED_PATH,
 ) -> dict[str, Any]:
     from src.service_ia.sportapi7.sync import _season_id
 
     client = client or SportApi7Client()
     report: dict[str, Any] = {"fixtures": 0, "mapped": 0, "team_links_learned": 0, "saved": 0, "empty": 0,
-                              "truncated": False, "errors": [], "requests": 0}
+                              "truncated": False, "errors": [], "requests": 0, "quota_remaining": None, "seeded": 0}
+    try:
+        report["seeded"] = seed_match_stats(session, now=now, path=seed_path) if seed_path else 0
+    except Exception as exc:  # il file e' un aiuto: senza, il job scarica come sempre
+        session.rollback()
+        report["errors"].append({"message": f"seed: {exc}"})
     since = now - timedelta(days=lookback_days)
     comps = {comp.league_id: comp for comp in STATS_COMPETITIONS}
     done = select(SportApi7MatchStats.fixture_id)
@@ -180,4 +215,5 @@ def sync_match_stats(
     except (SportApi7AuthError, SportApi7QuotaError) as exc:
         report["errors"].append({"message": str(exc)})
     report["requests"] = client.requests_made
+    report["quota_remaining"] = client.quota_remaining
     return report

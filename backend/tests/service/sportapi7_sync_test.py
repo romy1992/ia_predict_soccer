@@ -170,3 +170,30 @@ class SportApi7SyncTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class SportApi7QuotaHeaderTest(unittest.TestCase):
+    def _response(self, headers):
+        class _Resp:
+            status_code = 200
+
+            def __init__(self, h):
+                self.headers = h
+
+            def json(self):
+                return {"ok": True}
+
+        return _Resp(headers)
+
+    def test_quota_rimasta_letta_dall_header(self):
+        from unittest import mock
+
+        client = SportApi7Client(api_key="k", host="h")
+        self.assertIsNone(client.quota_remaining)
+        with mock.patch("src.service_ia.sportapi7.client.requests.get",
+                        return_value=self._response({"X-Ratelimit-Requests-Remaining": "9123"})):
+            client.get("/api/v1/x")
+        self.assertEqual(client.quota_remaining, 9123)
+        with mock.patch("src.service_ia.sportapi7.client.requests.get", return_value=self._response({})):
+            client.get("/api/v1/y")
+        self.assertEqual(client.quota_remaining, 9123)  # header assente: resta l'ultimo valore noto
