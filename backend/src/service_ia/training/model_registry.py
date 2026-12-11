@@ -664,3 +664,12 @@ class ModelRegistry:
             events = [event for event in events if event.get("market") == market]
         events = sorted(events, key=lambda item: item.get("changed_at", ""))
         return events[-limit:]
+
+
+# Registri a parte dei modelli giocatore (marcatori, cartellini gialli): stessi run e promozioni del registro
+# principale, ognuno nella sua cartella. Lo storico addestramenti e la verifica del bucket li leggono tutti.
+PLAYER_REGISTRY_DIRS = ("best_models/registry_scorer", "best_models/registry_player_cards")
+
+
+def all_registries() -> list[ModelRegistry]:
+    return [ModelRegistry()] + [ModelRegistry(registry_dir=registry_dir) for registry_dir in PLAYER_REGISTRY_DIRS]

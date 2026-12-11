@@ -729,6 +729,40 @@ def run_scorer_predictions(job_id: Optional[str] = None) -> dict:
         raise
 
 
+def _train_player_model(model_store, dataset, job_id: str | None) -> tuple[dict, dict, dict]:
+    """Marcatori / cartellini giocatori: addestra registrando i dati usati (righe per stagione, date,
+    campionati, ricetta), promuove solo coi controlli del modello, poi verifica il file in produzione sul
+    bucket e aggiorna lo storico addestramenti. Le due verifiche non fanno mai fallire il job."""
+    from src.service_ia.training import training_context
+
+    recipe = {
+        "addestratore": f"{model_store.__name__}.train_candidate",
+        "famiglie": list(model_store.FAMILIES),
+        "holdout": model_store.HOLDOUT_FRACTION,
+        "promozione": "auto_promote: sotto la media storica (totale, gruppi, ruoli) + ECE + policy standard",
+    }
+    with training_context.training_run(recipe=recipe, job_id=job_id):
+        training_context.record_frame(dataset)
+        run = model_store.train_candidate(dataset)
+    promotion = model_store.auto_promote(run)
+    checks: dict = {}
+    try:
+        from src.service_ia.training.model_integrity import verify_production_models
+
+        checks["bucket_check"] = verify_production_models(registry=model_store.registry(), markets=[model_store.MARKET])
+    except Exception as exc:
+        logging.exception("Verifica del modello sul bucket non eseguita")
+        checks["bucket_check"] = {"ok": False, "error": str(exc)}
+    try:
+        from src.service_ia.training.training_history import sync_training_history
+
+        checks["training_history"] = sync_training_history()
+    except Exception as exc:
+        logging.exception("Storico addestramenti non aggiornato")
+        checks["training_history"] = {"error": str(exc)}
+    return run, promotion, checks
+
+
 def run_scorer_training(job_id: Optional[str] = None) -> dict:
     """Addestra le famiglie di modelli marcatori, tiene la migliore sull'holdout temporale, la registra come
     CANDIDATE e la promuove a production solo se supera controlli propri + policy standard."""
@@ -748,14 +782,14 @@ def run_scorer_training(job_id: Optional[str] = None) -> dict:
     try:
         with SessionLocal() as session:
             dataset = prediction_service.dataset_for_training(session)
-        run = model_store.train_candidate(dataset)
+        run, promotion, checks = _train_player_model(model_store, dataset, job_id)
         metrics = run.get("metrics") or {}
-        promotion = model_store.auto_promote(run)
         report = {
             "run_id": run["run_id"], "family": metrics.get("best_family"), "rows": len(dataset),
             "promoted": promotion["promoted"], "not_promoted_reasons": promotion["reasons"],
             "log_loss": metrics.get("log_loss"), "baseline_log_loss": metrics.get("baseline_log_loss"),
             "brier": metrics.get("brier"), "ece": metrics.get("ece"), "auc": metrics.get("auc"),
+            **checks,
             "duration_seconds": time.perf_counter() - start,
         }
         history.mark_success(job_id=job_id, summary=report)
@@ -836,14 +870,14 @@ def run_player_cards_training(job_id: Optional[str] = None) -> dict:
     try:
         with SessionLocal() as session:
             dataset = prediction_service.dataset_for_training(session)
-        run = model_store.train_candidate(dataset)
+        run, promotion, checks = _train_player_model(model_store, dataset, job_id)
         metrics = run.get("metrics") or {}
-        promotion = model_store.auto_promote(run)
         report = {
             "run_id": run["run_id"], "family": metrics.get("best_family"), "rows": len(dataset),
             "promoted": promotion["promoted"], "not_promoted_reasons": promotion["reasons"],
             "log_loss": metrics.get("log_loss"), "baseline_log_loss": metrics.get("baseline_log_loss"),
             "brier": metrics.get("brier"), "ece": metrics.get("ece"), "auc": metrics.get("auc"),
+            **checks,
             "duration_seconds": time.perf_counter() - start,
         }
         history.mark_success(job_id=job_id, summary=report)

@@ -313,3 +313,104 @@ def test_production_check_detects_missing_changed_and_valid_model_files(monkeypa
 
     report = mi.verify_production_models(registry=_Reg())
     assert report == {**report, "ok": True, "checked": 1, "problems": 0}
+
+
+# --- modelli giocatore (marcatori, cartellini): registri a parte -----------------------------------------
+
+
+def test_player_registries_are_the_ones_the_models_use():
+    from src.service_ia.player_cards import model_store as cards
+    from src.service_ia.scorer import model_store as scorer
+    from src.service_ia.training.model_registry import PLAYER_REGISTRY_DIRS
+
+    assert set(PLAYER_REGISTRY_DIRS) == {scorer.REGISTRY_DIR, cards.REGISTRY_DIR}
+
+
+def test_summarize_frame_reads_the_dates_of_player_datasets():
+    frame = pd.DataFrame({"season": [2024, 2025], "league": [135, 2],
+                          "match_date": pd.to_datetime(["2024-09-01", "2025-05-30"], utc=True)})
+    summary = tc.summarize_frame(frame)
+    assert summary["rows_by_season"] == {"2024": 1, "2025": 1}
+    assert summary["date_from"].startswith("2024-09-01") and summary["date_to"].startswith("2025-05-30")
+
+
+def test_sync_reads_every_registry_and_records_the_baseline_gate(monkeypatch):
+    main = _TailRegistry([_run("h2h_1", "h2h")])
+    scorer_metrics = {"log_loss": 0.30, "baseline_log_loss": 0.32, "ece": 0.01, "rows": 250_000,
+                      "groups": {"top5": {"log_loss": 0.3}}, "by_role": {"F": {"n": 10}}}
+    scorer = _TailRegistry([_run("scorer_2", "player_anytime_goalscorer", metrics=scorer_metrics,
+                                 created_at="2026-12-10T10:00:00+00:00"),
+                            _run("scorer_1", "player_anytime_goalscorer", metrics=scorer_metrics)])
+    cards = _TailRegistry([_run("cards_1", "player_yellow_card")])
+    monkeypatch.setattr("src.service_ia.training.model_registry.all_registries", lambda: [main, scorer, cards])
+    engine = create_engine("sqlite://")
+    ModelTrainingRun.metadata.create_all(engine, tables=[ModelTrainingRun.__table__])
+    with Session(engine) as session:
+        assert sync_training_history(session=session)["inserted"] == 4
+        row = session.get(ModelTrainingRun, "scorer_2")
+        assert row.version == 2 and row.rows == 250_000 and row.log_loss == 0.30
+        assert row.gate["baseline_log_loss"] == 0.32 and row.gate["groups"] == {"top5": {"log_loss": 0.3}}
+        assert session.get(ModelTrainingRun, "cards_1").version == 1
+
+
+def test_production_check_loads_player_bundles_and_reads_every_registry(monkeypatch):
+    import hashlib
+
+    from sklearn.dummy import DummyClassifier
+
+    from src.service_ia.training import model_integrity as mi
+    from src.storage import bucket_store
+
+    key = "best_models/player_anytime_scorer/v202612110400.joblib"
+    bucket_store.put_joblib(key, {"model": DummyClassifier().fit([[0], [1]], [0, 1]), "feature_columns": ["a"]})
+    good = {"market": "player_anytime_goalscorer", "run_id": "s_1", "model_path": key,
+            "model_sha256": hashlib.sha256(bucket_store.get_bytes(key)).hexdigest()}
+    assert mi.verify_run(good)["ok"] is True
+    bucket_store.put_joblib("best_models/player_anytime_scorer/vuoto.joblib", {"feature_columns": ["a"]})
+    assert mi.verify_run({**good, "model_path": "best_models/player_anytime_scorer/vuoto.joblib",
+                          "model_sha256": None})["ok"] is False
+
+    class _Reg:
+        def __init__(self, run):
+            self.run = run
+
+        def list_markets(self):
+            return [self.run["market"]]
+
+        def get_production(self, market):
+            return self.run
+
+    monkeypatch.setattr("src.service_ia.training.model_registry.all_registries", lambda: [_Reg(good), _Reg(good)])
+    assert mi.verify_production_models()["checked"] == 2
+
+
+def test_player_model_training_records_data_checks_bucket_and_syncs_history(monkeypatch):
+    import types
+
+    from src.jobs import scheduler
+
+    seen = {}
+
+    def train_candidate(dataset):
+        seen["training"] = tc.current()
+        return {"run_id": "s_1", "metrics": {}}
+
+    store = types.SimpleNamespace(
+        __name__="src.service_ia.scorer.model_store", MARKET="player_anytime_goalscorer",
+        FAMILIES=("logreg", "hgb"), HOLDOUT_FRACTION=0.2, registry=lambda: "registro_marcatori",
+        train_candidate=train_candidate, auto_promote=lambda run: {"promoted": True, "reasons": []},
+    )
+    calls = {}
+    monkeypatch.setattr("src.service_ia.training.model_integrity.verify_production_models",
+                        lambda registry, markets: calls.setdefault("verify", (registry, markets)) and {"ok": True})
+    monkeypatch.setattr("src.service_ia.training.training_history.sync_training_history",
+                        lambda: {"inserted": 1})
+    dataset = pd.DataFrame({"season": [2025, 2026], "league": [135, 135],
+                            "match_date": pd.to_datetime(["2025-09-01", "2026-11-30"], utc=True)})
+    run, promotion, checks = scheduler._train_player_model(store, dataset, "job-1")
+    assert run["run_id"] == "s_1" and promotion["promoted"] is True
+    assert seen["training"]["job_id"] == "job-1"
+    assert seen["training"]["data"]["rows_by_season"] == {"2025": 1, "2026": 1}
+    assert seen["training"]["recipe"]["famiglie"] == ["logreg", "hgb"]
+    assert calls["verify"] == ("registro_marcatori", ["player_anytime_goalscorer"])
+    assert checks == {"bucket_check": {"ok": True}, "training_history": {"inserted": 1}}

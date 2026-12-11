@@ -139,6 +139,20 @@ def _legacy_actor(run: dict[str, Any]) -> str | None:
     return None
 
 
+def _baseline_gate(metrics: dict[str, Any]) -> dict[str, Any] | None:
+    """Modelli giocatore (marcatori, cartellini): il controllo e' contro la media storica, in totale e per
+    gruppo di competizioni e ruolo."""
+    if metrics.get("baseline_log_loss") is None:
+        return None
+    return {
+        "tipo": "contro media storica",
+        "log_loss": metrics.get("log_loss"),
+        "baseline_log_loss": metrics.get("baseline_log_loss"),
+        "groups": metrics.get("groups"),
+        "by_role": metrics.get("by_role"),
+    }
+
+
 def build_record(run: dict[str, Any], version: int | None = None) -> dict[str, Any]:
     """Run del registry (decorato con stato e promozioni) -> colonne della tabella."""
     metrics = run.get("metrics") or {}
@@ -181,7 +195,7 @@ def build_record(run: dict[str, Any], version: int | None = None) -> dict[str, A
         "feature_names": feature_names or None,
         "params": run.get("params") or None,
         "metrics": metrics or None,
-        "gate": metrics.get("same_fold_gate") or metrics.get("promotion_cv") or None,
+        "gate": metrics.get("same_fold_gate") or metrics.get("promotion_cv") or _baseline_gate(metrics),
         "stage": stage,
         "promotions": [
             {
@@ -227,19 +241,23 @@ def upsert_records(session, records: Iterable[dict[str, Any]]) -> dict[str, int]
 
 
 def sync_training_history(session=None, registry=None) -> dict[str, int]:
-    """Copia nel DB tutti i run del registry (nuovi + stato aggiornato di quelli gia' presenti)."""
+    """Copia nel DB tutti i run dei registri (nuovi + stato aggiornato di quelli gia' presenti): quello
+    principale e quelli dei modelli giocatore (marcatori, cartellini), salvo un `registry` esplicito."""
     if registry is None:
-        from src.service_ia.training.model_registry import ModelRegistry
+        from src.service_ia.training.model_registry import all_registries
 
-        registry = ModelRegistry()
-    runs = sorted((run for run in registry.tail(limit=1_000_000) if run.get("run_id")),
-                  key=lambda run: (str(run.get("created_at") or ""), run["run_id"]))
-    versions: dict[str, int] = {}
+        registries = all_registries()
+    else:
+        registries = [registry]
     records = []
-    for run in runs:
-        market = run.get("market") or ""
-        versions[market] = versions.get(market, 0) + 1
-        records.append(build_record(run, version=versions[market]))
+    for reg in registries:
+        runs = sorted((run for run in reg.tail(limit=1_000_000) if run.get("run_id")),
+                      key=lambda run: (str(run.get("created_at") or ""), run["run_id"]))
+        versions: dict[str, int] = {}
+        for run in runs:
+            market = run.get("market") or ""
+            versions[market] = versions.get(market, 0) + 1
+            records.append(build_record(run, version=versions[market]))
     if session is not None:
         return upsert_records(session, records)
 

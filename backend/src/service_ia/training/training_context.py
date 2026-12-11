@@ -54,8 +54,9 @@ def summarize_frame(df: pd.DataFrame) -> dict[str, Any]:
         summary["seasons"] = [int(season) for season in counts.index]
     if "league" in df.columns:
         summary["leagues"] = sorted({int(v) for v in df["league"].dropna().tolist() if str(v).lstrip("-").isdigit()})
-    if "prediction_at" in df.columns:
-        dates = pd.to_datetime(df["prediction_at"], utc=True, errors="coerce").dropna()
+    date_column = next((c for c in ("prediction_at", "match_date") if c in df.columns), None)
+    if date_column:
+        dates = pd.to_datetime(df[date_column], utc=True, errors="coerce").dropna()
         if not dates.empty:
             summary["date_from"] = dates.min().isoformat()
             summary["date_to"] = dates.max().isoformat()
