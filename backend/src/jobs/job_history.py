@@ -83,20 +83,36 @@ class JobHistory:
         except Exception:
             return {}
         cutoff = (dt.datetime.now(dt.timezone.utc) - dt.timedelta(hours=self._ACTIVE_MAX_AGE_HOURS)).isoformat()
+        job_ids = list(index)
+        # In parallelo: una lettura alla volta costava 3-4 s per richiesta con l'indice pieno.
+        rows = bucket_store.get_json_many([self._job_key(job_id) for job_id in job_ids])
         out: dict[str, dict[str, Any]] = {}
-        for job_id in list(index):
-            try:
-                row = bucket_store.get_json(self._job_key(job_id))
-            except Exception:
-                continue
-            if not row or row.get("status") not in ("queued", "running"):
+        dead: list[str] = []
+        for job_id, row in zip(job_ids, rows):
+            if not isinstance(row, dict) or row.get("status") not in ("queued", "running"):
+                dead.append(job_id)
                 continue
             if str(row.get("timestamp") or "") < cutoff:
+                dead.append(job_id)
                 continue
             job_type = str(row.get("job_type") or "")
             if job_type not in out or str(row.get("timestamp") or "") > str(out[job_type].get("timestamp") or ""):
                 out[job_type] = row
+        if dead:
+            self._forget_active(dead)
         return out
+
+    def _forget_active(self, job_ids: list[str]) -> None:
+        """Toglie dall'indice i job finiti o morti (container riavviato a meta' giro): senza questa pulizia
+        l'indice cresce e ogni apertura di Impostazioni li rilegge tutti. Rilegge l'indice subito prima di
+        scrivere per non perdere un job appena partito. Best-effort, come `_track`."""
+        try:
+            index = bucket_store.get_json(self._ACTIVE_KEY) or {}
+            remaining = {job_id: job_type for job_id, job_type in index.items() if job_id not in set(job_ids)}
+            if len(remaining) != len(index):
+                bucket_store.put_json(self._ACTIVE_KEY, remaining)
+        except Exception:
+            pass
 
     def get(self, job_id: str) -> Optional[dict[str, Any]]:
         """Una riga per `job_id`, o `None`. Serve al polling del bottone

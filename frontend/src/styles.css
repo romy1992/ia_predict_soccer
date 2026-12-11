@@ -1796,3 +1796,11 @@ th {
 .cred-actions { display: flex; flex-wrap: wrap; gap: 10px; }
 @media (max-width: 720px) { .cred-grid { grid-template-columns: 1fr; } }
 .cred-field-pad::after { content: ""; flex: 0 0 44px; }
+
+.jobs-pager {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+  margin-top: 12px;
+}

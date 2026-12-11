@@ -14,6 +14,9 @@ class FakeBucket:
     def put_json(self, key, value):
         self.data[key] = value
 
+    def get_json_many(self, keys):
+        return [self.data.get(key) for key in keys]
+
     def list_json(self, prefix):
         return [v for k, v in self.data.items() if k.startswith(prefix)]
 
@@ -52,6 +55,16 @@ class ActiveRunsTest(unittest.TestCase):
         stored = self.bucket.data[self.history._job_key(row["job_id"])]
         stored["timestamp"] = "2020-01-01T00:00:00+00:00"
         self.assertEqual(self.history.active_runs(), {})
+
+    def test_dead_entries_are_removed_from_the_index(self):
+        dead = self.history.create_job(job_type="settlement", status="running", params={})
+        self.bucket.data[self.history._job_key(dead["job_id"])]["timestamp"] = "2020-01-01T00:00:00+00:00"
+        index = self.bucket.data[jh.JobHistory._ACTIVE_KEY]
+        index["job-senza-riga"] = "retrain"
+        alive = self.history.create_job(job_type="scorer_predictions", status="running", params={})
+
+        self.assertEqual(list(self.history.active_runs()), ["scorer_predictions"])
+        self.assertEqual(list(self.bucket.data[jh.JobHistory._ACTIVE_KEY]), [alive["job_id"]])
 
     def test_job_list_exposes_active_run(self):
         from src.jobs import job_settings

@@ -24,7 +24,9 @@ const ROME_TIME = new Intl.DateTimeFormat("it-IT", {
   second: "2-digit",
 });
 
-// Avvio del job (non l'ultimo aggiornamento della riga): cosi' «Aggiorna tutto» sta prima dei job che lancia.
+const JOBS_PAGE_SIZE = 10;
+
+// Avvio del job (non l'ultimo aggiornamento della riga): i job lanciati da «Aggiorna tutto» stanno sopra di lui.
 function jobStartIso(row) {
   return row.started_at || row.queued_at || row.timestamp || "";
 }
@@ -70,11 +72,15 @@ export default function DataCenterPage({
   const [isSubmitting, setIsSubmitting] = useState(false);
 
   const parsedSeasons = useMemo(() => parseCsvInts(seasonsInput), [seasonsInput]);
-  // Dal piu' vecchio al piu' recente per ora di avvio.
+  // Dal piu' recente al piu' vecchio per ora di avvio, 10 per pagina.
   const orderedJobs = useMemo(
-    () => [...jobsRows].sort((a, b) => (Date.parse(jobStartIso(a)) || 0) - (Date.parse(jobStartIso(b)) || 0)),
+    () => [...jobsRows].sort((a, b) => (Date.parse(jobStartIso(b)) || 0) - (Date.parse(jobStartIso(a)) || 0)),
     [jobsRows]
   );
+  const [jobsPage, setJobsPage] = useState(1);
+  const jobsPageCount = Math.max(1, Math.ceil(orderedJobs.length / JOBS_PAGE_SIZE));
+  const currentJobsPage = Math.min(jobsPage, jobsPageCount);
+  const pagedJobs = orderedJobs.slice((currentJobsPage - 1) * JOBS_PAGE_SIZE, currentJobsPage * JOBS_PAGE_SIZE);
   const parsedLeagues = useMemo(() => parseCsvInts(leaguesInput), [leaguesInput]);
 
   // `isSubmitting` copre solo l'invio della POST (quasi istantaneo con
@@ -317,7 +323,7 @@ export default function DataCenterPage({
               </tr>
             </thead>
             <tbody>
-              {orderedJobs.map((row, idx) => (
+              {pagedJobs.map((row, idx) => (
                 <tr key={`${row.job_id || "job"}-${idx}`}>
                   <td data-label="Avvio">{formatJobTime(jobStartIso(row))}</td>
                   <td data-label="Job id">{row.job_id || "-"}</td>
@@ -329,6 +335,25 @@ export default function DataCenterPage({
             </tbody>
           </table>
         </div>
+        {jobsPageCount > 1 && (
+          <div className="jobs-pager">
+            <button
+              className="btn-secondary"
+              disabled={currentJobsPage <= 1}
+              onClick={() => setJobsPage(currentJobsPage - 1)}
+            >
+              ‹ Più recenti
+            </button>
+            <span>Pagina {currentJobsPage} di {jobsPageCount}</span>
+            <button
+              className="btn-secondary"
+              disabled={currentJobsPage >= jobsPageCount}
+              onClick={() => setJobsPage(currentJobsPage + 1)}
+            >
+              Più vecchi ›
+            </button>
+          </div>
+        )}
       </section>
     </section>
   );
