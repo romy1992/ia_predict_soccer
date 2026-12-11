@@ -839,6 +839,7 @@ def run_sportapi7_predicted_lineups(job_id: Optional[str] = None) -> dict:
     import json
 
     from src.repository.base.repository_db import SessionLocal
+    from src.service_ia.sportapi7.match_stats import sync_match_stats
     from src.service_ia.sportapi7.sync import sync_predicted_lineups
 
     history = JobHistory()
@@ -865,6 +866,13 @@ def run_sportapi7_predicted_lineups(job_id: Optional[str] = None) -> dict:
                 max_requests=cfg.sportapi7_max_requests_per_run,
                 refresh_hours=cfg.sportapi7_refresh_hours,
             )
+            # Statistiche delle partite finite (feature del modello corner): tetto di chiamate suo, mai bloccante.
+            try:
+                report["match_stats"] = sync_match_stats(session, now=datetime.now(timezone.utc))
+            except Exception as exc:  # le formazioni sono gia' salvate
+                session.rollback()
+                logging.exception("sportapi7 match_stats fallito")
+                report["match_stats"] = {"errors": [{"message": str(exc)}]}
         report["duration_seconds"] = time.perf_counter() - start
         logging.info("sportapi7_predicted_lineups report=%s", json.dumps(report, ensure_ascii=False, default=str))
         history.mark_success(job_id=job_id, summary=report)

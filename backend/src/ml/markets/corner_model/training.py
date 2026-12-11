@@ -20,6 +20,8 @@ import pandas as pd
 from src.ml.markets.corner_model.dataset import (
     CORNER_ODDS_FEATURES,
     CORNERS_DIST_FEATURES,
+    S7_STAGE1_FEATURES,
+    STAGE1_FEATURES,
     CORNERS_DIST_LINE_BY_MARKET,
     META_COLUMNS,
 )
@@ -35,7 +37,10 @@ DEFAULT_ALPHA = 0.01
 def default_estimator(market: str) -> CornerDistributionClassifier:
     if market not in CORNERS_DIST_MARKETS:
         raise ValueError(f"mercato non gestito dal profilo corners_dist_v1: {market!r}")
-    return CornerDistributionClassifier(target_line=CORNERS_DIST_LINE_BY_MARKET[market], alpha=DEFAULT_ALPHA)
+    # Stadio 1 con la forma SportAPI7 (2026-12-11): sugli stessi fold log loss da -0,0004 a -0,0011 sulle 4 linee
+    # (4 fold su 5 su 9,5 / 10,5 / 11,5). Dove lo storico SportAPI7 manca le colonne sono vuote e si imputano.
+    return CornerDistributionClassifier(target_line=CORNERS_DIST_LINE_BY_MARKET[market], alpha=DEFAULT_ALPHA,
+                                        stage1_features=list(STAGE1_FEATURES) + list(S7_STAGE1_FEATURES))
 
 
 def market_splits(frame: pd.DataFrame, n_splits: int = 5) -> list[tuple[list[int], list[int]]]:

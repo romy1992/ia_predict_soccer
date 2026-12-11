@@ -68,6 +68,9 @@ class SportApi7Client:
             f"/events/{direction}/{int(page)}"
         )
 
+    def statistics(self, event_id: int) -> Any:
+        return self.get(f"/api/v1/event/{int(event_id)}/statistics")
+
     def lineups(self, event_id: int) -> Any:
         return self.get(f"/api/v1/event/{int(event_id)}/lineups")
 

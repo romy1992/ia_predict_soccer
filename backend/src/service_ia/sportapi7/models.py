@@ -6,7 +6,7 @@ Le formazioni vanno in `lineup_snapshot` / `lineup_player` (predicted_lineups.mo
 
 from __future__ import annotations
 
-from sqlalchemy import Column, DateTime, Integer, String, func
+from sqlalchemy import JSON, Column, DateTime, Integer, String, func
 
 from src.service_ia.model.match import Base
 
@@ -39,3 +39,16 @@ class SportApi7MatchMap(Base):
     event_id = Column(Integer, nullable=False, index=True)
     method = Column(String, nullable=False)
     mapped_at = Column(DateTime(timezone=True), server_default=func.now(), nullable=False)
+
+
+class SportApi7MatchStats(Base):
+    """Statistiche di squadra di una partita finita (`event/{id}/statistics`), gia' ridotte alle chiavi usate
+    dalle feature (`match_stats.STAT_KEYS`): `home`/`away` = {nome breve: valore}. Una riga per partita."""
+
+    __tablename__ = "sportapi7_match_stats"
+
+    event_id = Column(Integer, primary_key=True)
+    fixture_id = Column(Integer, nullable=False, unique=True, index=True)
+    home = Column(JSON, nullable=False)
+    away = Column(JSON, nullable=False)
+    fetched_at = Column(DateTime(timezone=True), server_default=func.now(), nullable=False)

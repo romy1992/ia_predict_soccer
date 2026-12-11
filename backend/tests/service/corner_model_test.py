@@ -421,3 +421,38 @@ class TestRighe(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class TestGateConProductionADistribuzione(unittest.TestCase):
+    """Production gia' a distribuzione: il confronto sugli stessi fold deve passarle i corner reali nascosti
+    (non sono feature registrate). Prima falliva e ogni candidato corner/gol attesi restava bloccato."""
+
+    def test_confronto_eseguito(self):
+        from src.ml.serving.feature_profiles import FEATURE_SET_CORNERS_DIST
+        from src.service_ia.training import train_multi_market as tm
+
+        X, y, _ = _training_frame(n=1200)
+        X["prediction_at"] = pd.date_range("2025-01-01", periods=len(X), freq="6h", tz="UTC")
+        splits = [(list(range(0, 600)), list(range(600, 900))), (list(range(0, 900)), list(range(900, 1200)))]
+        prod = CornerDistributionClassifier(target_line=9.5)
+        fake = {"run_id": "p", "estimator": prod, "columns": list(CORNERS_DIST_FEATURES),
+                "feature_set": FEATURE_SET_CORNERS_DIST, "reason": None}
+        with mock.patch.object(tm, "_production_for_comparison", return_value=fake):
+            gate = tm._same_fold_gate_for_market(
+                market="corners_line_9_5", X=X.drop(columns=["prediction_at"]), y=y, cv_splits=splits,
+                candidate_estimator=CornerDistributionClassifier(target_line=9.5), cv_mode="temporal",
+                feature_set=FEATURE_SET_CORNERS_DIST,
+            )
+        self.assertEqual(gate["n_folds"], 2)
+        self.assertIn("production", gate)
+        self.assertNotIn("nessun fold valido per il modello in uso", gate.get("reasons", []))
+
+    def test_colonne_nascoste_solo_per_i_modelli_a_distribuzione(self):
+        from sklearn.linear_model import LogisticRegression
+
+        from src.ml.markets.goal_model.model import HIDDEN_COLUMNS as GOAL_HIDDEN, GoalDistributionClassifier
+        from src.service_ia.training.train_multi_market import _hidden_target_columns
+
+        self.assertEqual(_hidden_target_columns(CornerDistributionClassifier()), (CORNERS_HOME_COL, CORNERS_AWAY_COL))
+        self.assertEqual(_hidden_target_columns(GoalDistributionClassifier()), tuple(GOAL_HIDDEN))
+        self.assertEqual(_hidden_target_columns(LogisticRegression()), ())

@@ -23,6 +23,7 @@ import pandas as pd
 from scipy.optimize import brentq
 from scipy.stats import nbinom, poisson
 
+from src.ml.features.sportapi7_form import CORNER_S7_FEATURES, SportApi7Form, get_cached_form, load_form
 from src.ml.markets.corner_model.distribution import TOTAL_LINES, line_label
 from src.ml.markets.corner_model.history import HISTORY_FEATURES, CornerHistory, get_cached_corner_history
 from src.ml.markets.corner_model.model import CORNERS_AWAY_COL, CORNERS_HOME_COL
@@ -42,7 +43,11 @@ META_COLUMNS = ["id_fixture", "season", "league", "market", "prediction_at"]
 GOAL_ODDS_FEATURES = ["mkt_lam_home", "mkt_lam_away", "mkt_lam_total", "prob_norm_home", "prob_norm_away"]
 CORNER_ODDS_FEATURES = ["mkt_c_lam", "mkt_c_mu_ladder"]
 STAGE1_FEATURES = list(HISTORY_FEATURES) + GOAL_ODDS_FEATURES
-CORNERS_DIST_FEATURES: list[str] = STAGE1_FEATURES + CORNER_ODDS_FEATURES
+# Forma recente da statistiche SportAPI7 (corner, cross tentati, tocchi in area avversaria): nello stadio 1
+# dei modelli addestrati dal 2026-12-11 (`training.default_estimator`). STAGE1_FEATURES resta invariata:
+# i modelli gia' salvati senza elenco esplicito la leggono da qui.
+S7_STAGE1_FEATURES: list[str] = list(CORNER_S7_FEATURES)
+CORNERS_DIST_FEATURES: list[str] = STAGE1_FEATURES + S7_STAGE1_FEATURES + CORNER_ODDS_FEATURES
 # Informative (non feature): linea principale e numero di bookmaker; probabilita' senza margine per linea.
 CORNER_ODDS_INFO = ["mkt_c_line", "mkt_c_nbook"]
 CORNERS_MARKET_COLUMNS = [f"prob_norm_corners_over_{line_label(line)}" for line in TOTAL_LINES]
@@ -189,8 +194,18 @@ def _usable(row: dict[str, Any]) -> bool:
     return bool(has_odds or has_form)
 
 
+def _s7_features(form: Optional[SportApi7Form], frame: pd.DataFrame) -> Optional[pd.DataFrame]:
+    if form is None or frame.empty:
+        return None
+    try:
+        return form.features(frame)
+    except Exception:  # statistiche SportAPI7 illeggibili: feature vuote, il modello imputa
+        return None
+
+
 def corner_dist_rows(
-    matches: list[dict[str, Any]], service=None, history: Optional[CornerHistory] = None
+    matches: list[dict[str, Any]], service=None, history: Optional[CornerHistory] = None,
+    s7_form: Optional[SportApi7Form] = None,
 ) -> list[Optional[dict[str, Any]]]:
     """Righe (o None se inutilizzabili) per piu' partite gia' convertite in dict."""
     if service is None:
@@ -198,9 +213,12 @@ def corner_dist_rows(
 
         service = FilterMarketService()
     metas = [_meta(m) for m in matches]
-    hist_feats = None
-    if history is not None and matches:
-        hist_feats = history.features(_history_frame(metas, matches))
+    hist_feats = s7_feats = None
+    if matches:
+        frame = _history_frame(metas, matches)
+        if history is not None:
+            hist_feats = history.features(frame)
+        s7_feats = _s7_features(s7_form, frame)
     out: list[Optional[dict[str, Any]]] = []
     for pos, (match, meta) in enumerate(zip(matches, metas)):
         row = dict(meta)
@@ -208,6 +226,10 @@ def corner_dist_rows(
             row.update(hist_feats.iloc[pos].to_dict())
         else:
             row.update({c: np.nan for c in HISTORY_FEATURES})
+        if s7_feats is not None:
+            row.update(s7_feats.iloc[pos].to_dict())
+        else:
+            row.update({c: np.nan for c in S7_STAGE1_FEATURES})
         row.update(_goal_odds_features(match, service))
         row.update(corner_odds_features(match))
         out.append(row if _usable(row) else None)
@@ -218,7 +240,8 @@ def corner_dist_prediction_row(
     match: dict[str, Any], service=None, history: Optional[CornerHistory] = None
 ) -> Optional[dict[str, Any]]:
     """Riga di previsione di UNA partita (serving): storico dalla cache di modulo."""
-    return corner_dist_rows([match], service=service, history=history or get_cached_corner_history())[0]
+    return corner_dist_rows([match], service=service, history=history or get_cached_corner_history(),
+                            s7_form=get_cached_form())[0]
 
 
 def add_targets(frame: pd.DataFrame) -> pd.DataFrame:
@@ -253,8 +276,12 @@ def build_corner_dist_dataset(
         from src.ml.markets.corner_model.history import load_history_frame
 
         history = CornerHistory(load_history_frame())
+    try:
+        s7_form = load_form()
+    except Exception:  # tabella assente o DB irraggiungibile: colonne vuote
+        s7_form = None
     rows = []
-    for row, (ch, ca) in zip(corner_dist_rows(kept, service=svc, history=history), targets):
+    for row, (ch, ca) in zip(corner_dist_rows(kept, service=svc, history=history, s7_form=s7_form), targets):
         if row is None:
             continue
         row[CORNERS_HOME_COL], row[CORNERS_AWAY_COL] = ch, ca

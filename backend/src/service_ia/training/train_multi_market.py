@@ -148,6 +148,17 @@ def _frame_by_fixture(frame: pd.DataFrame, fixtures: Any) -> pd.DataFrame:
     return unique.reindex(pd.Index(fixtures)).reset_index(drop=True)
 
 
+def _hidden_target_columns(estimator: Any) -> tuple[str, ...]:
+    from src.ml.markets.corner_model.model import HIDDEN_COLUMNS as CORNER_HIDDEN, CornerDistributionClassifier
+    from src.ml.markets.goal_model.model import HIDDEN_COLUMNS as GOAL_HIDDEN, GoalDistributionClassifier
+
+    if isinstance(estimator, CornerDistributionClassifier):
+        return tuple(CORNER_HIDDEN)
+    if isinstance(estimator, GoalDistributionClassifier):
+        return tuple(GOAL_HIDDEN)
+    return ()
+
+
 def _same_fold_gate_for_market(
     market: str,
     X: pd.DataFrame,
@@ -202,6 +213,9 @@ def _same_fold_gate_for_market(
         # che non e' tra le feature registrate (non e' una feature) ma serve in fit.
         columns = [c for c in columns if c != LABEL_1X2_COLUMN] + [LABEL_1X2_COLUMN]
     if estimator is not None:
+        # I modelli a distribuzione (gol attesi, corner) leggono in fit i risultati veri da colonne nascoste,
+        # che non sono feature registrate: senza, il confronto con una production dello stesso tipo falliva.
+        columns = list(columns) + [c for c in _hidden_target_columns(estimator) if c not in columns]
         missing = [c for c in columns if c not in frame_for_columns.columns]
         if missing:
             estimator, reason = None, f"la production usa feature assenti dal dataset attuale: {missing[:5]}"

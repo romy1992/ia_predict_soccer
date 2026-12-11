@@ -71,6 +71,25 @@ Stima a regime: circa 1.000–1.300 chiamate/mese (circa 10% del Pro), più l'av
 - Variabili: `SPORTAPI7_LINEUP_INTERVAL_MINUTES` (240), `SPORTAPI7_HORIZON_HOURS` (36),
   `SPORTAPI7_REFRESH_HOURS` (6), `SPORTAPI7_MAX_REQUESTS_PER_RUN` (80), `SPORTAPI7_RAPIDAPI_HOST`.
 
+## Statistiche partita per i modelli (2026-12-11)
+
+Dentro il job delle formazioni, dopo le formazioni e con un tetto suo (120 chiamate per giro): partite finite degli
+ultimi 75 giorni in 14 competizioni (`STATS_COMPETITIONS`: le 7 delle formazioni piu' Serie B, Eredivisie, Super Lig,
+Liga Portugal, Pro League, Conference League, Coppa Italia), abbinate con le pagine `events/last` e salvate da
+`event/{id}/statistics` in `sportapi7_match_stats` (`match_stats.py`, migrazione 9c1d4e7f2a35). Partita senza
+statistiche: riga vuota, non si richiede piu'. Regime: circa 50-90 chiamate al giorno.
+
+Uso: `src/ml/features/sportapi7_form.py` (media ultime 10 partite precedenti al via, almeno 3, ultima entro 120 giorni)
+da' corner, cross tentati e tocchi in area avversaria di casa e trasferta allo stadio 1 del modello corner
+(`training.default_estimator`). Prova locale (stagioni 25/26 e 26/27, 5.477 partite, gate reale stessi fold):
+log loss migliore di 0,0003 / 0,0007 / 0,0007 / 0,0011 su 8,5 / 9,5 / 10,5 / 11,5, promosso su tutte e 4.
+Nessun guadagno su Under/Over e Goal/No Goal (gol attesi dalle quote): xG, grandi occasioni e tocchi in area non
+aggiungono nulla alle quote.
+
+Disponibili ma non usati: `event/{id}/shotmap` (coordinate x/y di ogni tiro, xG e xGOT del tiro, situazione: azione,
+corner, piazzato, contropiede), `event/{id}/average-positions`, `event/{eid}/player/{pid}/heatmap`,
+`event/{id}/graph` (momentum minuto per minuto). Le statistiche hanno anche il 1° tempo (`1ST`).
+
 ## Sonda SportAPI7 (rimossa il 2026-12-10)
 
 Serviva solo a verificare la migrazione prima del job vero. Migrazione conclusa: job, endpoint

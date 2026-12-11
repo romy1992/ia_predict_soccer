@@ -341,7 +341,9 @@ JOB_DEFINITIONS: dict[str, dict[str, Any]] = {
             "volta, poi per ID), poi i giocatori (collegamento salvato, nome breve, nome completo), valida e "
             "salva lo snapshot. Solo se i controlli passano calcola una previsione iniziale di marcatori e "
             "ammoniti con il modello gia' in production. Non sostituisce le formazioni ufficiali API-Sports. "
-            "Al massimo 80 chiamate per giro. Richiede RAPIDAPI_KEY con il piano SportAPI7."
+            "Al massimo 80 chiamate per giro. Poi salva le statistiche di squadra delle partite finite degli "
+            "ultimi 75 giorni (14 competizioni: servono al modello corner), al massimo 120 chiamate per giro. "
+            "Richiede RAPIDAPI_KEY con il piano SportAPI7."
         ),
         "default_enabled": True,
         "calls_api_sports": False,
