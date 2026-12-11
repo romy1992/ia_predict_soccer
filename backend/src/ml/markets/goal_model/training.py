@@ -29,6 +29,7 @@ from src.ml.markets.goal_model.dataset import (
 from src.ml.markets.goal_model.model import HIDDEN_COLUMNS, GoalDistributionClassifier
 from src.ml.serving.feature_profiles import FEATURE_SET_GOAL_DIST, GOAL_DIST_MARKETS, feature_set_extra
 from src.ml.validation.promotion_cv import temporal_expanding_splits
+from src.service_ia.training.training_context import record_frame
 
 MODEL_NAME = "goal_distribution_poisson"
 DEFAULT_ALPHA = 0.01  # regolarizzazione L2 della GLM (feature standardizzate, deviance media)
@@ -96,6 +97,7 @@ def train_goal_dist_market(
         return tm.MarketTrainResult(market=market, rows=0, status="skipped_no_data", champion=None, best_cv_f1=None,
                                     selected_features=[], details={})
     df = df.sort_values(["prediction_at", "id_fixture"]).reset_index(drop=True)
+    record_frame(df)
     target = GOAL_DIST_TARGET_BY_MARKET[market]
     y = df[f"y_{target}"].astype(int)
     fixtures = df["id_fixture"].to_numpy()

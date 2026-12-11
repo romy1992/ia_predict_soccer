@@ -11,6 +11,7 @@ stessi fold temporali: log loss (e Brier) migliori, ECE contenuta.
 """
 from __future__ import annotations
 
+import logging
 from typing import Any, Optional, Sequence
 
 import numpy as np
@@ -20,6 +21,7 @@ from sklearn.base import BaseEstimator, clone
 from src.ml.evaluation.probability_metrics import compute_probability_metrics
 from src.ml.markets.goal_model import distribution as dist
 from src.ml.markets.goal_model.model import GOALS_AWAY_COL, GOALS_HOME_COL, GoalDistributionClassifier
+from src.service_ia.training.training_context import record_frame
 
 MULTIGOL_MARKET = "multigol"
 EXACT_SCORE_MARKET = "risultato_esatto"
@@ -176,13 +178,86 @@ def evaluate_derived_markets(
     return out
 
 
+def _summary_metrics(evaluation: dict[str, Any], kind: str) -> dict[str, float]:
+    """Metriche del modello riassunte in un numero per mercato: media sulle fasce (multigol) o multiclasse."""
+    if kind == "multigol":
+        lines = [line["modello"] for line in evaluation["multigol"].values()]
+        return {key: float(np.mean([line[key] for line in lines])) for key in ("log_loss", "brier", "ece")}
+    model = evaluation["risultato_esatto"]["modello"]
+    return {"log_loss": float(model["log_loss"]), "brier": float(model["brier"])}
+
+
+def _derived_ha_senso(evaluation: dict[str, Any], kind: str) -> bool:
+    if kind == "multigol":
+        return all(line.get("ha_senso") for line in evaluation["multigol"].values())
+    return bool(evaluation["risultato_esatto"].get("ha_senso"))
+
+
+def _production_goal_model(market: str) -> tuple[Optional[str], Any, Optional[str]]:
+    from src.service_ia.training.train_multi_market import _production_for_comparison
+
+    prod = _production_for_comparison(market)
+    estimator = prod.get("estimator")
+    for candidate in (estimator, getattr(estimator, "estimator", None)):
+        goal_model = getattr(candidate, "goal_model", None)
+        if goal_model is not None:
+            return prod.get("run_id"), goal_model, None
+    return prod.get("run_id"), None, prod.get("reason") or "il modello in uso non e' un modello a matrice gol"
+
+
+def derived_same_fold_gate(
+    market: str,
+    kind: str,
+    frame: pd.DataFrame,
+    splits: Sequence[tuple[Sequence[int], Sequence[int]]],
+    candidate_evaluation: dict[str, Any],
+    production_cache: Optional[dict[str, Any]] = None,
+) -> dict[str, Any]:
+    """Candidato contro il modello in uso, riaddestrati sugli STESSI fold (stesso formato del gate dei
+    mercati a una linea, letto dalla policy di promozione). Passa se log loss e Brier non peggiorano oltre
+    le tolleranze e l'ECE non peggiora oltre 0,01 (salvo log loss nettamente migliore)."""
+    from src.ml.evaluation.same_fold_gate import SameFoldGatePolicy
+
+    policy = SameFoldGatePolicy()
+    gate: dict[str, Any] = {"cv": "temporal", "production_run_id": None, "passed": None, "reasons": [],
+                            "delta_vs_production": None, "candidate": _summary_metrics(candidate_evaluation, kind)}
+    run_id, goal_model, reason = _production_goal_model(market)
+    gate["production_run_id"] = run_id
+    if goal_model is None:
+        gate["reasons"].append(reason or "nessun modello in uso con cui confrontare")
+        return gate
+    cache = production_cache if production_cache is not None else {}
+    key = repr(sorted(goal_model.get_params().items()))
+    if key not in cache:
+        cache[key] = evaluate_derived_markets(frame, splits, clone(goal_model))
+    production = _summary_metrics(cache[key], kind)
+    delta = {name: gate["candidate"][name] - production[name] for name in production}
+    gate["production"] = production
+    gate["delta_vs_production"] = delta
+    reasons: list[str] = []
+    if delta["log_loss"] > policy.max_log_loss_worsening:
+        reasons.append(f"log loss peggiore di {delta['log_loss']:.4f}")
+    if delta["brier"] > policy.max_brier_worsening:
+        reasons.append(f"Brier peggiore di {delta['brier']:.4f}")
+    if "ece" in delta and delta["ece"] > policy.max_ece_worsening and -delta["log_loss"] < policy.ece_waived_if_log_loss_gain:
+        reasons.append(f"ECE peggiore di {delta['ece']:.4f}")
+    # Come per gli altri mercati il controllo e' contro il modello in uso; se qualche fascia non batte la
+    # frequenza storica resta scritto (nota), ma non blocca: vale anche per il modello gia' servito.
+    if not _derived_ha_senso(candidate_evaluation, kind):
+        gate["note"] = "qualche fascia non batte la frequenza storica"
+    gate["reasons"] = reasons
+    gate["passed"] = not reasons
+    return gate
+
+
 def train_derived_markets(
     seasons: Optional[list[int]] = None,
     save_model: bool = True,
     frame: Optional[pd.DataFrame] = None,
 ) -> dict[str, Any]:
     """Valuta (stessi fold di U/O 2,5) e, se richiesto, salva Multigol e Risultato esatto nel registry
-    come run `candidate` (mai promossi: la messa in produzione e' una decisione separata).
+    come run `candidate`, con il confronto sugli stessi fold col modello in uso (`same_fold_gate`): la
+    promozione la decide la policy (retrain automatico) o una persona.
 
     Ritorna le metriche per mercato. Il modello salvato e' `GoalMatrixMarketModel` (stessa GLM sui gol del
     profilo `goal_dist_v1`, addestrata su tutte le righe)."""
@@ -198,6 +273,7 @@ def train_derived_markets(
     if frame.empty:
         return {"status": "skipped_no_data"}
     frame = frame.sort_values(["prediction_at", "id_fixture"]).reset_index(drop=True)
+    record_frame(frame)
     splits = market_splits(frame, "under_over_2_5")
     goal_model = default_estimator("under_over_2_5")  # stessa matrice delle linee Over, senza post-elaborazione
     metrics = evaluate_derived_markets(frame, splits, goal_model)
@@ -205,13 +281,32 @@ def train_derived_markets(
     metrics["rows"] = int(len(frame))
     metrics["folds"] = len(splits)
     if save_model:
+        from datetime import datetime, timezone
+
+        from src.service_ia.training.train_multi_market import _model_key_protected
+
+        # Confronto col modello in uso PRIMA di salvare: il file della production ha la stessa chiave.
+        production_cache: dict[str, Any] = {}
+        gates: dict[str, dict[str, Any]] = {}
+        for market, kind in ((MULTIGOL_MARKET, "multigol"), (EXACT_SCORE_MARKET, "exact_score")):
+            try:
+                gates[market] = derived_same_fold_gate(market, kind, frame, splits, metrics, production_cache)
+            except Exception as exc:  # il gate non deve fermare il training
+                logging.exception("Confronto sugli stessi fold non eseguito per %s", market)
+                gates[market] = {"cv": "temporal", "passed": None, "reasons": [f"errore: {exc}"]}
+        metrics["same_fold_gate"] = gates
         for market, kind in ((MULTIGOL_MARKET, "multigol"), (EXACT_SCORE_MARKET, "exact_score")):
             model = GoalMatrixMarketModel(goal_model=goal_model, kind=kind).fit(frame)
             payload = metrics["multigol"] if kind == "multigol" else metrics["risultato_esatto"]
+            # Mai sopra il file di un modello in uso (o di un retrain con contesto): suffisso con data e ora.
+            nome = f"{market}_champion"
+            if _model_key_protected(market, market, nome, FEATURE_SET_GOAL_DIST):
+                nome = f"{nome}_{datetime.now(timezone.utc).strftime('%Y%m%dT%H%M%S')}"
             SaveLoad(
-                save_pkl=True, filename=f"{market}/{market}_champion", market_name=market,
+                save_pkl=True, filename=f"{market}/{nome}", market_name=market,
                 feature_names=list(GOAL_DIST_FEATURES),
-                metrics={"rows": int(len(frame)), "same_fold_baseline": "frequenza storica del training", "evaluation": payload},
+                metrics={"rows": int(len(frame)), "same_fold_baseline": "frequenza storica del training", "evaluation": payload,
+                         "promotion_cv": "temporal", "same_fold_gate": gates[market]},
                 registry_enabled=True,
             ).save_model(
                 estimator=model, model_name="goal_distribution_poisson",

@@ -48,6 +48,7 @@ from src.service_ia.training.market_service.filter_market_service import FilterM
 from src.service_ia.training.model_paths import load_expert_estimator
 from src.service_ia.training.model_registry import ModelRegistry
 from src.storage import bucket_store
+from src.service_ia.training.training_context import record_frame
 
 MARKET_NAME = "1x2"
 
@@ -294,7 +295,11 @@ def _bookmaker_baseline_report(df: pd.DataFrame) -> dict[str, Any]:
 
 def _model_key_for_save(registry: Any) -> str:
     """`best_models/1x2_champion.pkl`, oppure con timestamp se quella chiave e' di un run in uso."""
+    from src.service_ia.training.training_context import unique_model_keys
+
     key = f"best_models/{MARKET_NAME}_champion.pkl"
+    if unique_model_keys():
+        return f"best_models/{MARKET_NAME}_champion_{datetime.now(timezone.utc).strftime('%Y%m%dT%H%M%S')}.pkl"
     try:
         for run in registry.tail(limit=1000, market=MARKET_NAME):
             stage = str(run.get("current_stage") or run.get("stage") or "candidate").lower()
@@ -329,6 +334,7 @@ def train_market_1x2(
     test): se assente, viene costruito dal DB reale.
     """
     df = frame if frame is not None else build_1x2_dataset_from_db(seasons=seasons)
+    record_frame(df)
 
     if df.empty:
         return Market1X2TrainResult(
@@ -473,6 +479,8 @@ def train_market_1x2(
                 "post_log_loss": (calibration_payload.get("post_metrics") or {}).get("log_loss"),
                 "pre_brier": (calibration_payload.get("pre_metrics") or {}).get("brier"),
                 "post_brier": (calibration_payload.get("post_metrics") or {}).get("brier"),
+                # Righe di addestramento: il gate di promozione le legge come numerosita' del campione.
+                "rows": int(len(df)),
             },
             extra={
                 "classification_type": "multiclass",

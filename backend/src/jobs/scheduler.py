@@ -46,7 +46,6 @@ from src.service_ia.pre_processing.download_match_service import (
 )
 from src.service_ia.pre_processing.settlement_service import SettlementService
 from src.service_ia.training.model_registry import ModelRegistry
-from src.service_ia.training.train_multi_market import train_all_markets
 
 logging.basicConfig(level=logging.INFO)
 from src.log_noise import quiet_noisy_logs  # noqa: E402
@@ -157,13 +156,23 @@ def run_manual_retrain(
     selection_method: str = "kbest",
     job_id: Optional[str] = None,
 ) -> dict:
-    cfg = load_app_config()
-    seasons = seasons or cfg.seasons
+    """«Retrain modelli ML»: stesse ricette, stagioni e controllo di promozione degli addestramenti in locale
+    (`production_recipes.retrain_markets`). Le stagioni NON sono quelle della sincronizzazione (`APP_SEASONS`,
+    di solito solo la stagione in corso): di default dal 2019 alla stagione in corso (`TRAINING_SEASONS`).
+    Senza `markets` riaddestra tutti i mercati con un modello in produzione; ogni candidato va in produzione
+    da solo SOLO se supera il controllo. `selection_method` resta per compatibilita' (le ricette sono fisse)."""
+    from src.service_ia.training.production_recipes import (
+        default_training_seasons,
+        retrain_markets,
+    )
+
+    seasons = sorted(seasons or default_training_seasons())
     history = JobHistory()
     params = {
         "markets": markets,
         "seasons": seasons,
         "selection_method": selection_method,
+        "promotion": "automatica con controllo",
     }
     if job_id:
         history.mark_running(job_id=job_id, params=params)
@@ -171,27 +180,40 @@ def run_manual_retrain(
         started = history.create_job(job_type="retrain", status="running", params=params, started_at=JobHistory._now_iso())
         job_id = started["job_id"]
 
+    def _progress(pct: int, phase: str) -> None:
+        try:
+            history.set_progress(job_id, pct, phase)
+        except Exception:
+            pass
+
     start = time.perf_counter()
     try:
-        results = train_all_markets(
-            markets=markets,
-            seasons=seasons,
-            selection_method=selection_method,
-            save_model=True,
-        )
+        outcome = retrain_markets(markets=markets, seasons=seasons, promote=True, job_id=job_id, progress=_progress)
+        results = outcome["results"]
         summary = {
             "markets": markets,
             "seasons": seasons,
-            "selection_method": selection_method,
-            # `estimator` escluso: e' l'oggetto sklearn vero e proprio
-            # (gia' persistito a parte da `SaveLoad.save_model`/
-            # `ModelRegistry.register`), non serializzabile in JSON - un
-            # summary che lo include fa fallire `mark_success` con
-            # "Object of type ... is not JSON serializable" anche quando
-            # il training e il salvataggio sono andati a buon fine.
-            "results": [{k: v for k, v in r.__dict__.items() if k != "estimator"} for r in results],
+            "results": results,
+            "skipped": outcome["skipped"],
+            "promoted": [r["market"] for r in results if r.get("promoted")],
+            "not_promoted": [r["market"] for r in results if not r.get("promoted")],
             "duration_seconds": time.perf_counter() - start,
         }
+        try:
+            from src.service_ia.training.model_integrity import verify_production_models
+
+            # Prova che ogni modello in produzione e' sul bucket, identico a quello addestrato e caricabile.
+            summary["bucket_check"] = verify_production_models(markets=[r["market"] for r in results])
+        except Exception as exc:
+            logging.exception("Verifica dei modelli sul bucket non eseguita")
+            summary["bucket_check"] = {"ok": False, "error": str(exc)}
+        try:
+            from src.service_ia.training.training_history import sync_training_history
+
+            summary["training_history"] = sync_training_history()
+        except Exception as exc:
+            logging.exception("Storico addestramenti non aggiornato")
+            summary["training_history"] = {"error": str(exc)}
         history.mark_success(job_id=job_id, summary=summary)
         return {"job_id": job_id, **summary}
     except Exception as exc:

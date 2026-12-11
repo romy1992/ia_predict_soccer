@@ -13,6 +13,7 @@ from src.ml.registry.promotion_policy import (
     PromotionPolicy,
     evaluate_promotion,
 )
+from src.service_ia.training import training_context
 from src.service_ia.training.model_paths import is_archived_model_path
 from src.storage import bucket_store
 
@@ -266,7 +267,10 @@ class ModelRegistry:
         timestamp = now_utc.strftime("%Y%m%dT%H%M%S%fZ")
         market_slug = market.replace("/", "_").replace(" ", "_")
         normalized_stage = self._validate_stage(stage)
-        resolved_extra = extra or {}
+        resolved_extra = dict(extra or {})
+        # Sorgente (locale/produzione), ricetta e dati del training (stagioni, righe per stagione, date): vedi
+        # `training_context`. Un valore gia' passato dal chiamante vince.
+        resolved_extra.setdefault("training", training_context.current())
         resolved_dataset_version = dataset_version or resolved_extra.get("dataset_version") or "dataset:unspecified"
         resolved_feature_version = (
             feature_version or resolved_extra.get("feature_version") or self._default_feature_version(feature_names or [])
@@ -276,6 +280,7 @@ class ModelRegistry:
 
         run_id = f"{market_slug}_{timestamp}"
         run_key = self._run_key(run_id)
+        model_sha256, model_bytes = self._model_fingerprint(model_path)
 
         payload: Dict[str, Any] = {
             "run_id": run_id,
@@ -286,6 +291,10 @@ class ModelRegistry:
             # piu' un path locale: `SaveLoad`/i training module passano
             # gia' la chiave, nessun `os.path.abspath` da fare qui.
             "model_path": model_path,
+            # Impronta del file salvato: la verifica del bucket (`model_integrity`) controlla che il file
+            # servito in produzione sia esattamente quello valutato e promosso.
+            "model_sha256": model_sha256,
+            "model_bytes": model_bytes,
             "metrics": metrics or {},
             "feature_names": feature_names or [],
             "params": params or {},
@@ -303,6 +312,20 @@ class ModelRegistry:
 
         logging.info("Model metadata registered: %s", run_key)
         return payload
+
+    @staticmethod
+    def _model_fingerprint(model_path: Optional[str]) -> tuple[Optional[str], Optional[int]]:
+        """SHA-256 e dimensione del file modello sul bucket; (None, None) se non leggibile (mai solleva)."""
+        try:
+            from src.service_ia.training.model_paths import resolve_model_key
+
+            key = resolve_model_key(model_path)
+            if key is None:
+                return None, None
+            raw = bucket_store.get_bytes(key)
+            return hashlib.sha256(raw).hexdigest(), len(raw)
+        except Exception:
+            return None, None
 
     def get_run(self, run_id: str) -> Optional[Dict[str, Any]]:
         row = bucket_store.get_json(self._run_key(run_id))

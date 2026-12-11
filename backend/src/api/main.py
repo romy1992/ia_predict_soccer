@@ -1157,6 +1157,50 @@ def model_diagnostics(markets: Optional[str] = None, force_refresh: bool = False
     return ModelDiagnosticsResponse(**payload)
 
 
+@app.get("/models/training-history")
+def get_training_history(
+    market: Optional[str] = None,
+    source: Optional[str] = None,
+    in_production: Optional[bool] = None,
+    limit: int = 50,
+    offset: int = 0,
+    with_features: bool = False,
+) -> dict[str, Any]:
+    """Storico addestramenti (tabella `model_training_run`): mercato, versione, in produzione si'/no e da
+    quando, metriche principali, modello, ricetta, stagioni e righe per stagione, feature, controllo di
+    promozione e fonte (locale/produzione). `in_production=true` -> solo i modelli in uso."""
+    from src.repository.base.repository_db import SessionLocal
+    from src.service_ia.training.training_history import list_history
+
+    with SessionLocal() as session:
+        return list_history(
+            session,
+            market=market,
+            source=source,
+            in_production=in_production,
+            limit=max(1, min(int(limit), 500)),
+            offset=max(0, int(offset)),
+            with_features=with_features,
+        )
+
+
+@app.get("/models/production-check")
+def get_models_production_check() -> dict[str, Any]:
+    """Per ogni mercato: il modello in produzione e' sul bucket, e' identico a quello addestrato e promosso
+    (impronta SHA-256 registrata all'addestramento) e si carica. Stesso percorso del serving."""
+    from src.service_ia.training.model_integrity import verify_production_models
+
+    return verify_production_models()
+
+
+@app.post("/models/training-history/sync")
+def post_training_history_sync() -> dict[str, Any]:
+    """Copia nel DB i run del registry (nuovi + stato aggiornato). Idempotente; la fa anche il retrain."""
+    from src.service_ia.training.training_history import sync_training_history
+
+    return sync_training_history()
+
+
 @app.get("/models/{market}/registry", response_model=ModelRegistryOverviewResponse)
 def model_registry_overview(market: str, limit: int = 50) -> ModelRegistryOverviewResponse:
     """OPS-02: vista lifecycle completa per mercato (latest/production/

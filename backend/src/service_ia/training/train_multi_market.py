@@ -60,6 +60,7 @@ from src.service_ia.pre_processing.feature_selection import FeatureSelectionServ
 from src.service_ia.training.market_service.filter_market_service import FilterMarketService
 from src.service_ia.training.model_paths import destination_subdir, relative_to_best_models
 from src.storage import bucket_store
+from src.service_ia.training.training_context import record_frame
 from src.service_ia.training.utility_training.save_load import SaveLoad
 
 logging.basicConfig(level=logging.INFO)
@@ -767,6 +768,7 @@ def train_market(
         df = df.dropna(subset=["prediction_at"]).sort_values(by=["prediction_at", "id_fixture"]).reset_index(drop=True)
     else:
         df = df.sort_values(by=["season", "id_fixture"]).reset_index(drop=True)
+    record_frame(df)
 
     y = df["y"].astype(int)
     season_series = df["season"] if "season" in df.columns else pd.Series([None] * len(df))
@@ -1011,6 +1013,10 @@ def _model_key_protected(market: str, subdir: str, model_name: str, feature_set:
     con lo stesso profilo restano sovrascrivibili, come sempre (nessuna
     crescita del bucket quando non serve). Mai solleva: se il registry non e'
     leggibile restituisce True (meglio un file in piu' che uno distrutto)."""
+    from src.service_ia.training.training_context import unique_model_keys
+
+    if unique_model_keys():
+        return True
     target = f"{subdir}/{model_name}.pkl" if subdir else f"{model_name}.pkl"
     target = target.replace("\\", "/")
     try:

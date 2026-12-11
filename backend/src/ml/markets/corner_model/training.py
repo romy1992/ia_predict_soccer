@@ -29,6 +29,7 @@ from src.ml.markets.corner_model.distribution import line_label
 from src.ml.markets.corner_model.model import CornerDistributionClassifier
 from src.ml.serving.feature_profiles import CORNERS_DIST_MARKETS, FEATURE_SET_CORNERS_DIST, feature_set_extra
 from src.ml.validation.promotion_cv import temporal_expanding_splits
+from src.service_ia.training.training_context import record_frame
 
 MODEL_NAME = "corner_distribution_nb_frank"
 DEFAULT_ALPHA = 0.01
@@ -87,6 +88,7 @@ def train_corners_dist_market(
         return tm.MarketTrainResult(market=market, rows=0, status="skipped_no_data", champion=None, best_cv_f1=None,
                                     selected_features=[], details={})
     df = df.sort_values(["prediction_at", "id_fixture"]).reset_index(drop=True)
+    record_frame(df)
     X, y = split_frame(df, market)
     fixtures = df["id_fixture"].to_numpy()
     est = estimator or default_estimator(market)
