@@ -51,6 +51,7 @@ def market_item(run: dict[str, Any], has_recipe: bool | None = None) -> dict[str
         "model_name": record.get("model_name"),
         "feature_set": record.get("feature_set"),
         "metrics": {k: record.get(k) for k in _GATE_METRICS},
+        "selection_score": record.get("selection_score"),
         "has_recipe": has_recipe,
     }
     gate = (run.get("metrics") or {}).get("same_fold_gate")
@@ -95,6 +96,10 @@ def format_item(item: dict[str, Any]) -> str:
         parts.append(f"stessi fold vs {replaced.get('replaced_run_id') or 'precedente'}: {deltas} ({verdict})")
     elif replaced:
         parts.append(f"controllo stessi fold: {'superato' if replaced.get('passed') else 'non superato'}")
+    elif item.get("selection_score") is not None:
+        # Senza confronto sugli stessi fold (1X2) la policy confronta il punteggio di selezione: promosso solo
+        # se non inferiore a quello del modello sostituito.
+        parts.append(f"punteggio di selezione {_fmt(item['selection_score'])} (promosso solo se >= al sostituito)")
     baseline = item.get("vs_baseline")
     if baseline:
         parts.append(f"vs media storica: LL {_fmt(baseline['baseline_log_loss'])}->{_fmt(baseline['log_loss'])}")

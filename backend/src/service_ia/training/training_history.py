@@ -122,6 +122,8 @@ def main_metrics(metrics: dict[str, Any]) -> dict[str, float | None]:
             value = _float_or_none(metrics.get(name))
         if value is None and name != "selection_score":
             value = _float_or_none(pooled.get(name))
+        if value is None:
+            value = _float_or_none(metrics.get(f"oof_{name}"))  # 1X2: fold temporali della selezione
         out[name] = value
     return out
 

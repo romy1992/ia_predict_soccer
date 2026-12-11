@@ -483,3 +483,17 @@ def test_log_production_report_never_raises(monkeypatch, caplog):
 
     monkeypatch.setattr(rep, "build_report", lambda: (_ for _ in ()).throw(RuntimeError("bucket giu'")))
     assert rep.log_production_report("test") is None
+
+
+def test_main_metrics_read_the_1x2_out_of_fold_metrics():
+    from src.service_ia.training.training_history import main_metrics
+
+    metrics = main_metrics({"selection_score": 0.6, "oof_log_loss": 0.97, "oof_brier": 0.57, "oof_ece": 0.02})
+    assert metrics == {"log_loss": 0.97, "brier": 0.57, "ece": 0.02, "auc": None, "selection_score": 0.6}
+
+
+def test_report_shows_the_selection_score_when_there_is_no_same_fold_gate():
+    from src.service_ia.training import production_report as rep
+
+    item = rep.market_item(_run("1x2_1", "1x2", metrics={"selection_score": 0.61234}))
+    assert "punteggio di selezione 0.6123 (promosso solo se >= al sostituito)" in rep.format_item(item)

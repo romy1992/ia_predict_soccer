@@ -479,6 +479,11 @@ def train_market_1x2(
                 "post_log_loss": (calibration_payload.get("post_metrics") or {}).get("log_loss"),
                 "pre_brier": (calibration_payload.get("pre_metrics") or {}).get("brier"),
                 "post_brier": (calibration_payload.get("post_metrics") or {}).get("brier"),
+                # Metriche del champion sui fold temporali della selezione, solo informative (storico e
+                # rapporto). Chiavi `oof_*` e non `log_loss`: le soglie assolute del gate sono per i mercati
+                # binari (la log loss 1X2 sta intorno a 0,97, sopra il limite 0,75).
+                **{f"oof_{name}": (champion_payload.get("probability_metrics") or {}).get(name)
+                   for name in ("log_loss", "brier", "ece")},
                 # Righe di addestramento: il gate di promozione le legge come numerosita' del campione.
                 "rows": int(len(df)),
             },
