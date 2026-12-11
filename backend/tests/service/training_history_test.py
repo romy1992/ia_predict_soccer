@@ -414,3 +414,72 @@ def test_player_model_training_records_data_checks_bucket_and_syncs_history(monk
     assert seen["training"]["recipe"]["famiglie"] == ["logreg", "hgb"]
     assert calls["verify"] == ("registro_marcatori", ["player_anytime_goalscorer"])
     assert checks == {"bucket_check": {"ok": True}, "training_history": {"inserted": 1}}
+
+
+# --- rapporto dei modelli in produzione nei log ----------------------------------------------------------
+
+
+def _gate(before, after):
+    return {"production_run_id": "h2h_old", "passed": True,
+            "production": {"pooled": dict(zip(("log_loss", "brier", "ece"), before))},
+            "candidate": {"pooled": dict(zip(("log_loss", "brier", "ece"), after))}}
+
+
+def test_report_compares_each_production_model_with_the_one_it_replaced():
+    from src.service_ia.training import production_report as rep
+
+    run = _run("h2h_new", "h2h", current_stage="production",
+               metrics={"log_loss": 0.58, "same_fold_gate": _gate((0.5815, 0.201, 0.013), (0.5812, 0.2009, 0.012))},
+               promotion_history=[{"changed_at": "2026-12-11T16:59:52+00:00", "to_stage": "production",
+                                   "actor": "retrain_automatico"}])
+    item = rep.market_item(run, has_recipe=True)
+    assert item["vs_replaced"]["better_or_equal"] is True
+    assert item["vs_replaced"]["metrics"]["log_loss"] == (0.5815, 0.5812)
+    line = rep.format_item(item)
+    assert "stessi fold vs h2h_old: LL 0.5815->0.5812" in line and "(uguale o migliore)" in line
+    assert "da retrain_automatico" in line
+
+    worse = rep.market_item({**run, "metrics": {"same_fold_gate": _gate((0.58, 0.2, 0.01), (0.5803, 0.2, 0.01))}})
+    assert worse["vs_replaced"]["better_or_equal"] is False
+    assert "(entro la tolleranza)" in rep.format_item(worse)
+
+
+def test_report_lists_player_models_markets_without_recipe_and_last_player_jobs():
+    from src.service_ia.training import production_report as rep
+
+    class _Reg:
+        def __init__(self, runs):
+            self.runs = runs
+
+        def list_markets(self):
+            return list(self.runs)
+
+        def get_production(self, market):
+            return self.runs[market]
+
+    class _History:
+        def tail(self, limit=20, job_type=None):
+            if job_type != "scorer_training":
+                return []
+            return [{"status": "success", "finished_at": "2026-12-11T17:20:30+00:00",
+                     "summary": {"run_id": "s_2", "promoted": False,
+                                 "not_promoted_reasons": ["policy di promozione: non supera il confronto"]}},
+                    {"status": "success", "finished_at": "2026-12-10T08:20:00+00:00", "summary": {"promoted": True}}]
+
+    main = _Reg({"cards_line_4_5": _run("c_1", "cards_line_4_5", metrics={"log_loss": 0.6})})
+    scorer = _Reg({"player_anytime_goalscorer": _run("s_1", "player_anytime_goalscorer",
+                                                     metrics={"log_loss": 0.30, "baseline_log_loss": 0.32})})
+    report = rep.build_report(registries=[main, scorer], history=_History())
+    lines = [rep.format_item(item) for item in report["items"]]
+    assert "SENZA ricetta di retrain" in lines[0]
+    assert "vs media storica: LL 0.3200->0.3000" in lines[1] and "SENZA ricetta" not in lines[1]
+    assert report["player_jobs"] == [{"job_type": "scorer_training", "finished_at": "2026-12-11T17:20:30+00:00",
+                                      "status": "success", "run_id": "s_2", "promoted": False,
+                                      "reasons": ["policy di promozione: non supera il confronto"], "error": None}]
+
+
+def test_log_production_report_never_raises(monkeypatch, caplog):
+    from src.service_ia.training import production_report as rep
+
+    monkeypatch.setattr(rep, "build_report", lambda: (_ for _ in ()).throw(RuntimeError("bucket giu'")))
+    assert rep.log_production_report("test") is None

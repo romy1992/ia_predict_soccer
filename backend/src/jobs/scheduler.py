@@ -215,6 +215,7 @@ def run_manual_retrain(
             logging.exception("Storico addestramenti non aggiornato")
             summary["training_history"] = {"error": str(exc)}
         history.mark_success(job_id=job_id, summary=summary)
+        _log_production_report("fine retrain modelli ML")
         return {"job_id": job_id, **summary}
     except Exception as exc:
         history.mark_failed(
@@ -763,6 +764,16 @@ def _train_player_model(model_store, dataset, job_id: str | None) -> tuple[dict,
     return run, promotion, checks
 
 
+def _log_production_report(where: str) -> None:
+    """Rapporto dei modelli in produzione nei log (confronto con il modello sostituito). Mai solleva."""
+    try:
+        from src.service_ia.training.production_report import log_production_report
+
+        log_production_report(where)
+    except Exception:
+        logging.exception("Rapporto modelli in produzione non scritto")
+
+
 def run_scorer_training(job_id: Optional[str] = None) -> dict:
     """Addestra le famiglie di modelli marcatori, tiene la migliore sull'holdout temporale, la registra come
     CANDIDATE e la promuove a production solo se supera controlli propri + policy standard."""
@@ -793,6 +804,7 @@ def run_scorer_training(job_id: Optional[str] = None) -> dict:
             "duration_seconds": time.perf_counter() - start,
         }
         history.mark_success(job_id=job_id, summary=report)
+        _log_production_report(f"fine {params['market']}")
         return {"job_id": job_id, **report}
     except Exception as exc:
         history.mark_failed(
@@ -881,6 +893,7 @@ def run_player_cards_training(job_id: Optional[str] = None) -> dict:
             "duration_seconds": time.perf_counter() - start,
         }
         history.mark_success(job_id=job_id, summary=report)
+        _log_production_report(f"fine {params['market']}")
         return {"job_id": job_id, **report}
     except Exception as exc:
         history.mark_failed(
@@ -1938,6 +1951,8 @@ def start_scheduler() -> None:
         _HEARTBEAT_SECONDS,
         schedule_summary,
     )
+    # Rapporto dei modelli in produzione a ogni avvio (in background: non ritarda i job).
+    threading.Thread(target=_log_production_report, args=("avvio scheduler",), daemon=True).start()
     scheduler.start()
 
 
