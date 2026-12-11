@@ -1736,15 +1736,9 @@ class DashboardService:
           (eventi sovrapposti, NON sommano a 1)."""
         if db_match is None or ("risultato_esatto" in payload and "multigol" in payload):
             return
-        try:
-            match_dict = convert_orm_match_to_dict([db_match])[0]
-            row = goal_dist_prediction_row(match_dict)
-        except Exception:
+        X = self._goal_market_features(db_match)
+        if X is None:
             return
-        if not row:
-            return
-        X = pd.DataFrame([row]).replace([np.inf, -np.inf], np.nan).fillna(0)
-        X = X.drop(columns=["market", "id_fixture", "season", "league", "prediction_at"], errors="ignore")
         matrix_source: Optional[tuple[GoalMatrixMarketModel, Optional[str]]] = None
         for market, builder in (
             ("risultato_esatto", self._exact_score_entry),
@@ -1768,6 +1762,58 @@ class DashboardService:
                 payload[market] = entry
         if matrix_source is not None:
             self._apply_goal_matrix_markets(payload, X, *matrix_source)
+
+    @staticmethod
+    def _goal_market_features(
+        db_match: Match, service: Optional[FilterMarketService] = None
+    ) -> Optional[pd.DataFrame]:
+        """Riga di feature dei modelli `goal_dist_v1` (quote della partita); None se mancano le quote U/O 2,5.
+
+        Servono solo le quote: le statistiche restano fuori apposta. L'elenco del giorno le carica con
+        `load_only` su oggetti gia' staccati dalla sessione, e `convert_orm_match_to_dict` (che le legge tutte)
+        fallirebbe in silenzio sulle partite finite."""
+        try:
+            match_dict = {**db_match.to_dict(), "statistics": [], "odds": [o.to_dict() for o in db_match.odds or []]}
+            match_dict["mean_statistics"] = match_dict.get("mean_statistics") or {}
+            row = goal_dist_prediction_row(match_dict, service=service)
+        except Exception:
+            return None
+        if not row:
+            return None
+        X = pd.DataFrame([row]).replace([np.inf, -np.inf], np.nan).fillna(0)
+        return X.drop(columns=["market", "id_fixture", "season", "league", "prediction_at"], errors="ignore")
+
+    # Mercati della matrice dei gol che la card dell'elenco mostra (riga in fondo alla card dell'app).
+    DAY_LIST_GOAL_MARKETS = ("risultato_esatto", "multigol")
+
+    def _apply_goal_markets_to_rows(self, rows: list[dict[str, Any]], db_by_fixture: dict[int, Match]) -> None:
+        """Risultato esatto e multigol anche nell'elenco del giorno, con le stesse voci del dettaglio
+        (`_exact_score_entry` / `_multigol_entry`). I due modelli si caricano UNA volta per richiesta e le quote
+        sono gia' in memoria (`selectinload` di `_fetch_matches`): nessuna query per riga. Mai persistiti; una
+        riga senza quote U/O 2,5 o un modello che fallisce lasciano la chiave fuori, senza errori."""
+        builders = {"risultato_esatto": self._exact_score_entry, "multigol": self._multigol_entry}
+        models = {m: loaded for m in self.DAY_LIST_GOAL_MARKETS if (loaded := self._load_goal_market_model(m))}
+        if not models:
+            return
+        service = FilterMarketService()
+        for row in rows:
+            predictions = row.get("predictions")
+            db_match = db_by_fixture.get(row.get("fixture_id"))
+            if not isinstance(predictions, dict) or db_match is None or all(m in predictions for m in models):
+                continue
+            X = self._goal_market_features(db_match, service=service)
+            if X is None:
+                continue
+            for market, (estimator, run_id) in models.items():
+                if market in predictions:
+                    continue
+                try:
+                    probs = np.asarray(estimator.predict_proba(X), dtype=float)[0]
+                    entry = builders[market]({str(c): float(p) for c, p in zip(estimator.classes_, probs)}, run_id)
+                except Exception:
+                    continue
+                if entry is not None:
+                    predictions[market] = entry
 
     @staticmethod
     def _apply_goal_matrix_markets(
@@ -2160,6 +2206,8 @@ class DashboardService:
             if row.get("fixture_id") is not None:
                 seen_fixtures.add(row["fixture_id"])
 
+        if with_predictions:
+            self._apply_goal_markets_to_rows(rows, db_by_fixture)
         self._attach_official_cards(rows)
         rows.sort(key=lambda x: (x.get("datetime") or "", x.get("league") or "", x.get("home") or ""))
         total_rows = len(rows)

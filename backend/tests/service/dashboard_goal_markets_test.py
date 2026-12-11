@@ -9,7 +9,7 @@ import src.api.dashboard_service as dashboard_service_module
 from src.api.dashboard_service import DashboardService
 from src.ml.markets.goal_model import distribution as dist
 from src.ml.markets.goal_model.derived_markets import GoalMatrixMarketModel
-from src.service_ia.model.match import Match
+from src.service_ia.model.match import Match, Statistics
 
 ROW = {"market": "goal_model", "id_fixture": 1, "mkt_lam_total": 2.6, "mkt_share_home": 0.55}
 
@@ -171,3 +171,54 @@ class TestGoalMatrixMarkets(unittest.TestCase):
         payload = TestApplyGoalMarkets()._run({"handicap_home_1": {"x": 1}})
         self.assertEqual(payload["handicap_home_1"], {"x": 1})
         self.assertIn("combo_gg_ou_2_5", payload)
+
+
+class TestGoalMarketsInDayList(unittest.TestCase):
+    """`_apply_goal_markets_to_rows`: risultato esatto e multigol anche nell'elenco del giorno."""
+
+    def _match(self, fixture_id):
+        match = Match(id_match_fk=str(uuid.uuid4()), id_fixture=fixture_id, id_team_home=10, id_team_away=20)
+        match.statistics = [Statistics(id_statistics_fk=str(uuid.uuid4()))]
+        match.odds = []
+        return match
+
+    def _run(self, rows, db_by_fixture, row=ROW):
+        models = {"risultato_esatto": (_fake_estimator("exact_score"), "run-re"),
+                  "multigol": (_fake_estimator("multigol"), "run-mg")}
+        loader = mock.Mock(side_effect=lambda m: models.get(m))
+        feature = mock.Mock(return_value=row)
+        # Statistica caricata con `load_only` e staccata dalla sessione: leggerla tutta fallisce.
+        detached = mock.patch.object(Statistics, "to_dict", side_effect=RuntimeError("DetachedInstanceError"))
+        with mock.patch.object(DashboardService, "_load_goal_market_model", loader), \
+                mock.patch.object(dashboard_service_module, "goal_dist_prediction_row", feature), detached:
+            DashboardService()._apply_goal_markets_to_rows(rows, db_by_fixture)
+        return loader, feature
+
+    def test_rows_get_both_markets_with_models_loaded_once(self):
+        rows = [{"fixture_id": i, "predictions": {"under_over_2_5": {"prediction": 1}}} for i in (1, 2, 3)]
+        loader, feature = self._run(rows, {i: self._match(i) for i in (1, 2, 3)})
+        self.assertEqual(loader.call_count, 2)  # una volta per mercato, non per partita
+        for row in rows:
+            self.assertEqual(row["predictions"]["risultato_esatto"]["run_id"], "run-re")
+            self.assertEqual(set(row["predictions"]["multigol"]["probabilities"]), {"1-2", "1-3", "3-5"})
+            self.assertIn("under_over_2_5", row["predictions"])
+        # Solo le quote: le statistiche (load_only, staccate) non vengono lette.
+        self.assertEqual(feature.call_args.args[0]["statistics"], [])
+
+    def test_rows_without_match_odds_or_predictions_are_left_alone(self):
+        existing = {"probabilities": {"1-1": 1.0}, "model_name": "x", "run_id": "old"}
+        rows = [
+            {"fixture_id": 1, "predictions": {}},  # nessun match a DB
+            {"fixture_id": 2},  # elenco senza predizioni
+            {"fixture_id": 3, "predictions": {"risultato_esatto": existing}},
+        ]
+        self._run(rows, {2: self._match(2), 3: self._match(3)})
+        self.assertEqual(rows[0]["predictions"], {})
+        self.assertNotIn("predictions", rows[1])
+        self.assertIs(rows[2]["predictions"]["risultato_esatto"], existing)
+        self.assertIn("multigol", rows[2]["predictions"])
+
+    def test_missing_odds_row_leaves_keys_out(self):
+        rows = [{"fixture_id": 1, "predictions": {}}]
+        self._run(rows, {1: self._match(1)}, row=None)
+        self.assertEqual(rows[0]["predictions"], {})
