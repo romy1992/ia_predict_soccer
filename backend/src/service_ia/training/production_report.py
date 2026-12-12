@@ -12,6 +12,7 @@ from __future__ import annotations
 import logging
 from typing import Any
 
+from src.ml.evaluation.metrics_card import card_line
 from src.service_ia.training.training_history import build_record
 
 logger = logging.getLogger(__name__)
@@ -68,6 +69,10 @@ def market_item(run: dict[str, Any], has_recipe: bool | None = None) -> dict[str
         item["vs_replaced"] = {"replaced_run_id": gate.get("production_run_id"), "passed": gate.get("passed"),
                                "metrics": None, "note": "; ".join(gate.get("reasons") or []) or None}
     metrics = run.get("metrics") or {}
+    card = (gate or {}).get("metrics_card") if isinstance(gate, dict) else None
+    card = card or metrics.get("metrics_card")
+    if isinstance(card, dict) and card.get("status") == "ok":
+        item["card"] = card_line(card)
     if metrics.get("baseline_log_loss") is not None:
         item["vs_baseline"] = {"baseline_log_loss": _num(metrics.get("baseline_log_loss")),
                                "log_loss": _num(metrics.get("log_loss"))}
@@ -76,6 +81,25 @@ def market_item(run: dict[str, Any], has_recipe: bool | None = None) -> dict[str
 
 def _fmt(value: float | None) -> str:
     return "n.d." if value is None else f"{value:.4f}"
+
+
+def _pct(value: float | None) -> str:
+    return "n.d." if value is None else f"{value * 100:.1f}%"
+
+
+def _format_card(card: dict[str, Any]) -> str:
+    """Sintesi della scheda metriche: accuracy contro "dire sempre la classe piu' frequente", precision/recall,
+    bookmaker senza margine e value bet (margine 5%) con intervallo."""
+    text = (f"scheda: acc {_pct(card.get('acc'))} (sempre la classe piu' frequente {_pct(card.get('acc_maggioranza'))})"
+            f" prec/rec si' {_fmt(card.get('prec_si'))}/{_fmt(card.get('rec_si'))}"
+            f" no {_fmt(card.get('prec_no'))}/{_fmt(card.get('rec_no'))}")
+    if card.get("LL_book") is not None:
+        text += f" LL bookmaker {_fmt(card['LL_book'])} vs modello {_fmt(card.get('LL_model_su_righe_book'))}"
+    if card.get("value_edge_5pct_n"):
+        lo, hi = card["value_edge_5pct_ci"]
+        text += (f" value bet 5%: {card['value_edge_5pct_n']} giocate ROI {_pct(card['value_edge_5pct_roi'])}"
+                 f" [{_pct(lo)}; {_pct(hi)}]")
+    return text
 
 
 def format_item(item: dict[str, Any]) -> str:
@@ -103,6 +127,9 @@ def format_item(item: dict[str, Any]) -> str:
     baseline = item.get("vs_baseline")
     if baseline:
         parts.append(f"vs media storica: LL {_fmt(baseline['baseline_log_loss'])}->{_fmt(baseline['log_loss'])}")
+    card = item.get("card")
+    if card:
+        parts.append(_format_card(card))
     if item.get("has_recipe") is False:
         parts.append("SENZA ricetta di retrain")
     return " | ".join(parts)

@@ -307,5 +307,24 @@ class TestTrainMarketWritesSameFoldGate(unittest.TestCase):
         self.assertIn("f1", standard["class1"])
 
 
+class TestSameFoldGateMetricsCard(unittest.TestCase):
+    _run = TestSameFoldGate._run
+
+    def test_card_for_candidate_and_production(self):
+        out = self._run()
+        card, prod = out["metrics_card"], out["production_metrics_card"]
+        self.assertEqual(card["status"], "ok")
+        self.assertEqual(card["sample_size"], out["rows_evaluated"])
+        self.assertIn("confusion_matrix", card["classification"]["thresholds"]["standard"])
+        self.assertEqual(card["base_rate"]["source"], "frequenza storica precedente")
+        self.assertIn("market", card)  # prob_norm_over_2_5 nel dataset di prova
+        self.assertEqual(prod["status"], "ok")
+
+    def test_card_without_production(self):
+        out = self._run(production_estimator=None, production_columns=None)
+        self.assertEqual(out["metrics_card"]["status"], "ok")
+        self.assertNotIn("production_metrics_card", out)
+
+
 if __name__ == "__main__":
     unittest.main()

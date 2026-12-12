@@ -20,7 +20,10 @@ import pandas as pd
 from joblib import parallel_backend
 from sklearn.base import clone
 
-from src.ml.evaluation.classification_report import compute_compact_classification_summary
+from src.ml.evaluation.classification_report import (
+    compute_compact_classification_summary,
+)
+from src.ml.evaluation.metrics_card import market_odds_columns, metrics_card
 from src.ml.evaluation.probability_metrics import compute_probability_metrics
 
 # Colonna (di X, prodotta da FilterMarketService._extract_per_outcome_odds_features)
@@ -336,4 +339,37 @@ def compare_on_same_folds(
                 result["reasons"].append("log loss non migliore del mercato senza margine")
                 result["passed"] = False if result["passed"] is not None else False
     result["market_comparison_reason"] = why_not
+    _attach_metrics_cards(result, frame, y, splits, X if market_X is None else market_X, market, fair)
     return result
+
+
+def _attach_metrics_cards(
+    result: dict[str, Any],
+    frame: pd.DataFrame,
+    y: pd.Series,
+    splits: Sequence[tuple[Sequence[int], Sequence[int]]],
+    source: pd.DataFrame,
+    market: str,
+    fair: Optional[pd.Series],
+) -> None:
+    """Scheda metriche completa (`metrics_card`) del candidato e, se c'e', del modello in uso, sulle stesse righe
+    di test: finisce nel registro e nello storico addestramenti. Un errore qui non ferma mai il controllo."""
+    try:
+        rates = {fold: float(y.iloc[list(train)].mean()) for fold, (train, _test) in enumerate(splits)}
+        idx = frame["index"].to_numpy()
+        base = frame["fold"].map(rates).to_numpy(dtype=float)
+        if fair is None:
+            fair_col = market_odds_columns(market)[2]
+            fair = pd.to_numeric(source[fair_col], errors="coerce") if fair_col in source.columns else None
+        p_market = None if fair is None else fair.iloc[idx].to_numpy(dtype=float)
+        odds = {}
+        for side, col in zip(("odds_yes", "odds_no"), market_odds_columns(market)[:2]):
+            if col and col in source.columns:
+                odds[side] = pd.to_numeric(source[col], errors="coerce").iloc[idx].to_numpy(dtype=float)
+        result["metrics_card"] = metrics_card(frame["y_true"], frame["p_candidate"], p_base=base,
+                                              p_market=p_market, **odds)
+        if "p_production" in frame.columns:
+            result["production_metrics_card"] = metrics_card(frame["y_true"], frame["p_production"], p_base=base,
+                                                             p_market=p_market, **odds)
+    except Exception as exc:  # noqa: BLE001 - la scheda e' informativa
+        result["metrics_card"] = {"status": "error", "message": f"{type(exc).__name__}: {exc}"}

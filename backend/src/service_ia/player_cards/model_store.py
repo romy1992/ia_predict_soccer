@@ -30,6 +30,7 @@ from src.data.player.cards_dataset import (
 )
 from src.data.player.extra_features import CARDS_EXTRA_FEATURES
 from src.ml.evaluation.classification_report import compute_compact_classification_summary
+from src.ml.evaluation.metrics_card import metrics_card
 from src.ml.evaluation.probability_metrics import compute_probability_metrics
 from src.ml.registry.promotion_policy import DEFAULT_PROMOTION_POLICY
 from src.service_ia.scorer.model_store import (
@@ -198,6 +199,8 @@ def holdout_metrics(dataset: pd.DataFrame, families: tuple[str, ...] = FAMILIES,
     metrics["families"] = {f: {k: results[f][k] for k in ("log_loss", "brier", "ece", "auc")} for f in results}
     p = probs[best]
     metrics["classification"] = compute_compact_classification_summary(test[TARGET].to_numpy(), p)
+    # Scheda completa (probabilita', classificazione, frequenza storica del training) salvata con il run.
+    metrics["metrics_card"] = metrics_card(test[TARGET].to_numpy(), p, p_base=np.full(len(test), base))
     metrics["groups"] = _group_metrics(test, p, base)
     metrics["by_role"] = {
         role: {"n": int(m.sum()), "observed": float(test[TARGET][m].mean()), "predicted": float(p[m.to_numpy()].mean())}

@@ -497,3 +497,22 @@ def test_report_shows_the_selection_score_when_there_is_no_same_fold_gate():
 
     item = rep.market_item(_run("1x2_1", "1x2", metrics={"selection_score": 0.61234}))
     assert "punteggio di selezione 0.6123 (promosso solo se >= al sostituito)" in rep.format_item(item)
+
+
+def test_report_shows_the_metrics_card_summary():
+    from src.service_ia.training import production_report as rep
+
+    card = {"status": "ok", "sample_size": 100,
+            "probability": {"log_loss": 0.6, "brier": 0.2, "ece": 0.02, "auc": 0.7},
+            "classification": {"positive_rate": 0.4, "thresholds": {"standard": {
+                "accuracy": 0.66, "class1": {"precision": 0.6, "recall": 0.5}, "class0": {"precision": 0.7, "recall": 0.8}}}},
+            "base_rate": {"log_loss": 0.67}, "market": {"bookmaker_no_vig": {"log_loss": 0.59}, "model": {"log_loss": 0.6}},
+            "bets": {"value_edge_5pct": {"bets": 40, "roi": -0.03, "roi_ci95": [-0.1, 0.04]}}}
+    gate = {"passed": True, "production_run_id": "p_1", "metrics_card": card,
+            "candidate": {"pooled": {"log_loss": 0.6, "brier": 0.2, "ece": 0.02}},
+            "production": {"pooled": {"log_loss": 0.61, "brier": 0.21, "ece": 0.02}}}
+    line = rep.format_item(rep.market_item(_run("r_1", "under_over_2_5", metrics={"same_fold_gate": gate}), has_recipe=True))
+    assert "acc 66.0% (sempre la classe piu' frequente 60.0%)" in line
+    assert "LL bookmaker 0.5900 vs modello 0.6000" in line
+    assert "value bet 5%: 40 giocate ROI -3.0% [-10.0%; 4.0%]" in line
+
