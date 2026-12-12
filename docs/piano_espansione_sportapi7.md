@@ -1,7 +1,7 @@
 # Piano di espansione SportAPI7 (dicembre 2026 → febbraio 2027)
 
 Stato all'11/12/2026. Quota Pro: 15.000 chiamate al mese, condivisa con la produzione; rinnovo il 10/01.
-Il giorno 11/12 restano 6.861 chiamate. Ogni rapporto dei job formazioni e statistiche riporta
+Il giorno 11/12 restano 6.861 chiamate (12/12: 6.694). Ogni rapporto dei job formazioni e statistiche riporta
 `quota_remaining`: ogni fase parte solo dopo aver controllato il consumo reale.
 
 ## Regole
@@ -55,6 +55,18 @@ Restano circa 8.000 chiamate al mese per espandersi (15.000 − ~4.500 produzion
 2. Ciò che in Fase 1 ha superato il gate diventa giornaliero (es. statistiche di servizio del tennis).
 3. Se la storia 2024/25 ha aiutato, statistiche 2023/24 (~4.500).
 4. Posizioni medie, solo se il campione di dicembre è promettente.
+5. Previsioni esterne: «noi contro loro» e prova come feature (deciso il 12/12).
+   - Voti dei tifosi SportAPI7 (`/api/v1/event/{id}/votes`: 1X2, Goal/No Goal, prima squadra a segnare)
+     sulle 5.489 partite già abbinate: ~5.500 chiamate; se la quota non basta, prima le ~2.000 più recenti.
+     La votazione chiude al calcio d'inizio (12/12: due partite in corso, voti fermi per 11 minuti), quindi
+     i voti delle partite passate sono pre-partita e si scaricano a posteriori.
+   - Previsioni API-Football (`/predictions?fixture=`): non usano la quota SportAPI7 (API-Sports ha ~5.000
+     chiamate libere al giorno). Prima un job di prova su poche partite passate per verificare che la
+     previsione sia quella pre-partita; poi lo storico (~8.000 partite in due giorni).
+   - Confronto sugli stessi fold, per 1X2 e Goal/No Goal: voti e previsioni esterne contro bookmaker senza
+     margine e contro il modello in uso; poi prova come feature con il gate stessi fold.
+   - Attese basse: i nostri modelli partono dalle quote; le previsioni API-Football usano forma e scontri
+     diretti, già nelle quote. I voti sono l'unico segnale diverso (anche come squadra popolare sopravvalutata).
 
 ## Già provato e chiuso (dicembre 2026)
 
