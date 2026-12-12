@@ -36,6 +36,8 @@ export function marketLabel(market) {
     under_over_2_5: "Over/Under 2.5",
     under_over_3_5: "Over/Under 3.5",
     under_over_4_5: "Over/Under 4.5",
+    multigol: "Multigol",
+    risultato_esatto: "Risultato esatto",
   };
   if (map[market]) {
     return map[market];
@@ -96,6 +98,25 @@ export function predictionLabel(market, prediction, row) {
  * `dashboard_service.py`); questo e' l'equivalente per tutto cio' che nel
  * frontend legge `payload.probability` grezzo.
  */
+/**
+ * Mercati a piu' esiti (multigol, risultato esatto): il server manda `probabilities` per esito e non
+ * `prediction`/`probability`. Ritorna l'esito piu' probabile ({ label, probability }) o null.
+ */
+export function multiOutcomePick(marketKey, payload) {
+  const probs = payload?.probabilities;
+  if (!probs || typeof probs !== "object" || payload?.prediction !== undefined) {
+    return null;
+  }
+  const entries = Object.entries(probs).filter(
+    ([label, p]) => label.toUpperCase() !== "ALTRO" && Number.isFinite(Number(p))
+  );
+  if (entries.length === 0) {
+    return null;
+  }
+  const [label, p] = entries.reduce((best, cur) => (Number(cur[1]) > Number(best[1]) ? cur : best));
+  return { label: marketKey === "multigol" ? `Multigol ${label}` : label, probability: Number(p) };
+}
+
 export function pickProbability(prediction, probability) {
   const p = Number(probability);
   if (Number.isNaN(p)) {

@@ -1,4 +1,4 @@
-import { confidenceClass, formatPercent, marketLabel, outcomeClass, pickProbability, predictionLabel, valueClass } from "../../shared/formatters";
+import { confidenceClass, formatPercent, marketLabel, multiOutcomePick, outcomeClass, pickProbability, predictionLabel, valueClass } from "../../shared/formatters";
 
 export default function PredictionBadges({ row, modelMarkets }) {
   const predictions = row?.predictions || {};
@@ -34,7 +34,9 @@ export default function PredictionBadges({ row, modelMarkets }) {
         // vedi `outcomeClass`. Altrimenti (partita non ancora conclusa, o
         // esito non determinabile per quel mercato) resta il colore per
         // confidenza di sempre.
-        const pickProb = pickProbability(payload.prediction, payload.probability);
+        // Multigol / risultato esatto: esito piu' probabile; nessuna decisione sulle quote per questi mercati.
+        const multi = multiOutcomePick(marketKey, payload);
+        const pickProb = multi ? multi.probability : pickProbability(payload.prediction, payload.probability);
         const settledClass = outcomeClass(payload.correct);
         const chipClass = settledClass || confidenceClass(pickProb);
         const marketDecisions = (row.decision_cards || []).filter((card) => card.market === marketKey);
@@ -52,11 +54,13 @@ export default function PredictionBadges({ row, modelMarkets }) {
             }
           >
             <strong>{marketLabel(marketKey)}</strong>
-            <em>{predictionLabel(marketKey, payload.prediction, row)}</em>
+            <em>{multi ? multi.label : predictionLabel(marketKey, payload.prediction, row)}</em>
             <small>{formatPercent(pickProb)}</small>
-            <small className={`prediction-value-label ${valueClass(decision?.value_label || "SENZA QUOTA")}`}>
-              {decision?.value_label || "SENZA QUOTA"}
-            </small>
+            {multi ? null : (
+              <small className={`prediction-value-label ${valueClass(decision?.value_label || "SENZA QUOTA")}`}>
+                {decision?.value_label || "SENZA QUOTA"}
+              </small>
+            )}
           </span>
         );
       })}
