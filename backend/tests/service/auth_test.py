@@ -155,3 +155,27 @@ def test_change_credentials_end_to_end():
         assert fresh.post("/auth/login", json={"username": "admin", "password": "s3cret"}).status_code == 401
         assert fresh.post("/auth/login", json={"username": "capo", "password": "nuova-password"}).status_code == 200
     auth.reset_credentials_cache()
+
+
+def test_agent_token_is_admin_but_never_sees_credentials_or_keys():
+    token = "agent-token-for-tests-0123456789abcdef"
+    with (
+        mock.patch.object(auth, "JWT_SECRET", "unit-test-secret"),
+        mock.patch.dict("os.environ", {"AGENT_API_TOKEN": token}),
+    ):
+        from src.api.main import app
+
+        client = TestClient(app)
+        agent = {auth.AGENT_TOKEN_HEADER: token}
+        assert client.get("/jobs/history").status_code == 401
+        assert client.get("/jobs/history", headers={auth.AGENT_TOKEN_HEADER: "wrong"}).status_code == 401
+        assert client.get("/jobs/history", headers=agent).status_code != 401
+        for path in ("/auth/credentials/reveal", "/settings/provider-keys", "/settings/provider-keys/x/reveal"):
+            assert client.get(path, headers=agent).status_code == 403
+        assert client.post("/auth/credentials", headers=agent, json={}).status_code == 403
+        assert client.put("/settings/provider-keys/x", headers=agent, json={}).status_code == 403
+
+    with mock.patch.dict("os.environ", {"AGENT_API_TOKEN": "short"}):
+        assert not auth.agent_token_valid("short")
+    with mock.patch.dict("os.environ", {"AGENT_API_TOKEN": ""}):
+        assert not auth.agent_token_valid("")

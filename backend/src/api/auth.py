@@ -37,6 +37,23 @@ AUTH_COOKIE_NAME = "access_token"
 
 PUBLIC_PATHS = {"/", "/health", "/health/database", "/auth/login"}
 
+# Accesso dell'agente (Claude): header `X-Agent-Token` uguale alla variabile AGENT_API_TOKEN (>= 32 caratteri,
+# vuota = disattivato). Vale come il login admin, ma credenziali e chiavi dei provider restano solo all'utente.
+AGENT_TOKEN_HEADER = "X-Agent-Token"
+AGENT_TOKEN_MIN_LENGTH = 32
+AGENT_USERNAME = "claude-agent"
+AGENT_BLOCKED_PREFIXES = ("/auth/credentials", "/settings/provider-keys")
+
+
+def agent_token_valid(provided: Optional[str]) -> bool:
+    """Confronto a tempo costante con AGENT_API_TOKEN, letto a ogni richiesta; il valore non va mai nei log."""
+    import hmac
+
+    expected = os.environ.get("AGENT_API_TOKEN", "").strip()
+    if len(expected) < AGENT_TOKEN_MIN_LENGTH or not provided:
+        return False
+    return hmac.compare_digest(provided.encode("utf-8"), expected.encode("utf-8"))
+
 
 def verify_password(plain_password: str, password_hash: str) -> bool:
     if not password_hash:

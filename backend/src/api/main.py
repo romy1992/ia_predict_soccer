@@ -190,6 +190,10 @@ async def _require_auth_cookie(request: Request, call_next):
     bisogno di ricordarsi di aggiungere una dependency per route (nessun
     pattern Depends() esisteva nel progetto prima di questo)."""
     if request.url.path not in auth.PUBLIC_PATHS:
+        if auth.agent_token_valid(request.headers.get(auth.AGENT_TOKEN_HEADER)):
+            if request.url.path.startswith(auth.AGENT_BLOCKED_PREFIXES):
+                return JSONResponse(status_code=403, content={"detail": "Non consentito all'agente"})
+            return await call_next(request)
         # Accesso con `X-Service-Key` per altri progetti (FantAppero) dismesso: anche /players/* richiede il login.
         token = request.cookies.get(auth.AUTH_COOKIE_NAME)
         username = auth.decode_valid_token(token)
