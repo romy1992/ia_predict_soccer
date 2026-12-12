@@ -159,6 +159,62 @@ class TestStimatore(unittest.TestCase):
             default_estimator("h2h")
 
 
+class TestCorrezionePerClasse(unittest.TestCase):
+    """Correzione per classe dei punteggi (12/12/2026: 0-0 sovrastimato, 2-2 sottostimato)."""
+
+    COLS = ["mkt_lam_total", "mkt_share_home"]
+
+    def test_bias_nullo_o_assente_lascia_la_matrice(self):
+        mat = dist.score_matrices([1.4, 1.1], [1.0, 1.3], rho=-0.05)
+        self.assertIs(dist.apply_score_bias(mat, None), mat)
+        same = dist.apply_score_bias(mat, np.zeros(len(dist.EXACT_SCORES) + 1))
+        self.assertTrue(np.allclose(same, mat))
+
+    def test_equivale_al_softmax_sulle_classi_e_resta_una_distribuzione(self):
+        mat = dist.score_matrices([1.4], [1.1])
+        b = np.zeros(len(dist.EXACT_SCORES) + 1)
+        b[0] = -0.3  # 0-0 giu'
+        out = dist.apply_score_bias(mat, b)
+        self.assertAlmostEqual(float(out.sum()), 1.0)
+        p0 = dist.exact_score_probabilities(mat)["0-0"][0]
+        expected = p0 * np.exp(-0.3) / (1 - p0 + p0 * np.exp(-0.3))
+        self.assertAlmostEqual(float(dist.exact_score_probabilities(out)["0-0"][0]), float(expected))
+        over = dist.over_lines(out)
+        self.assertTrue(np.all(over[1.5] >= over[2.5]) and np.all(over[2.5] >= over[3.5]))
+
+    def test_stima_ritrova_un_errore_sistematico(self):
+        # gol veri con meno 0-0 del Poisson: la correzione stimata abbassa lo 0-0
+        rng = np.random.default_rng(7)
+        X, _ = _dati(n=4000, seed=7)
+        gh, ga = X[GOALS_HOME_COL].to_numpy().copy(), X[GOALS_AWAY_COL].to_numpy().copy()
+        zero = np.flatnonzero((gh == 0) & (ga == 0))
+        flip = zero[rng.random(len(zero)) < 0.35]
+        gh[flip] = 1
+        X[GOALS_HOME_COL], X[GOALS_AWAY_COL] = gh, ga
+        plain = GoalDistributionClassifier(target="over_2_5", feature_columns=self.COLS, lam3="fit").fit(X)
+        fixed = GoalDistributionClassifier(target="over_2_5", feature_columns=self.COLS, lam3="fit", score_bias=True).fit(X)
+        real = float(((gh == 0) & (ga == 0)).mean())
+        p_plain = float(dist.exact_score_probabilities(plain.predict_matrix(X))["0-0"].mean())
+        p_fixed = float(dist.exact_score_probabilities(fixed.predict_matrix(X))["0-0"].mean())
+        self.assertLess(abs(p_fixed - real), abs(p_plain - real))
+        self.assertLess(fixed.score_bias_[0], 0)
+        self.assertTrue(np.allclose(fixed.predict_matrix(X).sum(axis=(1, 2)), 1.0))
+
+    def test_modelli_salvati_prima_restano_identici_e_clonabili(self):
+        X, _ = _dati()
+        est = GoalDistributionClassifier(target="over_2_5", feature_columns=self.COLS).fit(X)
+        expected = est.predict_matrix(X.head(5))
+        del est.__dict__["score_bias"], est.__dict__["score_bias_"]  # come un pickle di prima
+        old = pickle.loads(pickle.dumps(est))
+        self.assertFalse(old.get_params()["score_bias"])
+        self.assertTrue(np.allclose(old.predict_matrix(X.head(5)), expected))
+        self.assertFalse(clone(old).score_bias)
+
+    def test_profilo_usa_la_correzione(self):
+        for market in ("goal_no_goal", "under_over_1_5", "under_over_2_5", "under_over_3_5"):
+            self.assertTrue(default_estimator(market).score_bias)
+
+
 def _match(fid, gh, ga, day, over=("1.90", "1.90"), h2h=("2.10", "3.40", "3.50"), gg=None, l15=True):
     odds = {
         "under_over_2_5": {"Over 2.5_bookA": over[0], "Under 2.5_bookA": over[1]},

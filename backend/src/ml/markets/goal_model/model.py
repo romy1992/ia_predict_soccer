@@ -71,6 +71,7 @@ class GoalDistributionClassifier(BaseEstimator, ClassifierMixin):
         max_goals: int = dist.MAX_GOALS,
         random_state: int = 42,
         clip_z: Optional[float] = None,
+        score_bias: bool = False,
     ):
         self.target = target
         self.feature_columns = feature_columns
@@ -83,6 +84,13 @@ class GoalDistributionClassifier(BaseEstimator, ClassifierMixin):
         self.max_goals = max_goals
         self.random_state = random_state
         self.clip_z = clip_z
+        self.score_bias = score_bias
+
+    def __setstate__(self, state):
+        # Modelli salvati prima della correzione per classe: stesso comportamento di prima.
+        state.setdefault("score_bias", False)
+        state.setdefault("score_bias_", None)
+        super().__setstate__(state)
 
     # ------------------------------------------------------------------ fit
     def _features(self, X: pd.DataFrame) -> pd.DataFrame:
@@ -126,8 +134,14 @@ class GoalDistributionClassifier(BaseEstimator, ClassifierMixin):
         self.lam3_, self.rho_ = self._fit_dependence(gh[ok].to_numpy(), ga[ok].to_numpy(), lam_h, lam_a)
         self.classes_ = np.array([0, 1])
         self.post_model_ = None
-        if self.post != "none":
+        self.score_bias_ = None
+        if self.score_bias:
             mat = dist.score_matrices(lam_h, lam_a, self.rho_, self.lam3_, self.max_goals)
+            self.score_bias_ = dist.fit_score_bias(mat, gh[ok].to_numpy(), ga[ok].to_numpy())
+        if self.post != "none":
+            mat = dist.apply_score_bias(
+                dist.score_matrices(lam_h, lam_a, self.rho_, self.lam3_, self.max_goals), self.score_bias_
+            )
             p = target_probability(mat, self.target)
             yy = self._binary_target(gh[ok].to_numpy(), ga[ok].to_numpy())
             Z = self._post_features(p, X[ok])
@@ -181,7 +195,8 @@ class GoalDistributionClassifier(BaseEstimator, ClassifierMixin):
 
     def predict_matrix(self, X: pd.DataFrame) -> np.ndarray:
         lam_h, lam_a = self.predict_lambdas(X)
-        return dist.score_matrices(lam_h, lam_a, self.rho_, self.lam3_, self.max_goals)
+        mat = dist.score_matrices(lam_h, lam_a, self.rho_, self.lam3_, self.max_goals)
+        return dist.apply_score_bias(mat, getattr(self, "score_bias_", None))
 
     def predict_proba(self, X: pd.DataFrame) -> np.ndarray:
         mat = self.predict_matrix(X)

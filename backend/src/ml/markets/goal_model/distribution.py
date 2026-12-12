@@ -143,6 +143,48 @@ def exact_score_target(goals_home, goals_away, scores: Sequence[tuple[int, int]]
     return out
 
 
+def score_bias_weights(bias: np.ndarray, max_goals: int = MAX_GOALS,
+                       scores: Sequence[tuple[int, int]] = EXACT_SCORES) -> np.ndarray:
+    """Pesi per cella exp(b): uno per ogni punteggio di `scores`, l'ultimo per tutte le altre celle ("altro")."""
+    bias = np.asarray(bias, dtype=float)
+    weights = np.full((max_goals + 1, max_goals + 1), np.exp(bias[-1]))
+    for k, (h, a) in enumerate(scores):
+        weights[h, a] = np.exp(bias[k])
+    return weights
+
+
+def apply_score_bias(mat: np.ndarray, bias: Optional[np.ndarray]) -> np.ndarray:
+    """Matrice corretta per classe e rinormalizzata: sui punteggi di `EXACT_SCORES` + "altro" equivale a
+    softmax(log p + b). Tutti i mercati restano somme di celle della stessa matrice (coerenti fra loro)."""
+    if bias is None:
+        return mat
+    out = mat * score_bias_weights(bias, mat.shape[1] - 1)[None, :, :]
+    return out / out.sum(axis=(1, 2), keepdims=True)
+
+
+def fit_score_bias(mat: np.ndarray, goals_home, goals_away, l2: float = 1e-3) -> np.ndarray:
+    """Correzione per classe dei punteggi (massima verosimiglianza con penalita' L2).
+
+    La GLM con Dixon-Coles sbaglia in modo sistematico alcuni punteggi (12/12/2026, 8.062 partite di test:
+    0-0 previsto 7,5% contro 6,4% reale, 2-2 4,8% contro 6,1%). Stimata sul training, sugli stessi 5 fold
+    temporali: log loss del risultato esatto -0,0029 (IC95 -0,0043/-0,0015), U/O, Goal, 1X2 e multigol
+    invariati o migliori."""
+    from scipy.optimize import minimize
+
+    labels = [exact_score_label(h, a) for h, a in EXACT_SCORES]
+    probs = exact_score_probabilities(mat)
+    logp = np.log(np.clip(np.column_stack([probs[label] for label in labels] + [probs[OTHER_LABEL]]), 1e-9, 1.0))
+    y = exact_score_target(goals_home, goals_away)
+    rows = np.arange(len(y))
+
+    def nll(b: np.ndarray) -> float:
+        z = logp + b
+        z = z - z.max(axis=1, keepdims=True)
+        return float(-(z[rows, y] - np.log(np.exp(z).sum(axis=1))).mean() + l2 * (b ** 2).sum())
+
+    return minimize(nll, np.zeros(logp.shape[1]), method="L-BFGS-B").x
+
+
 def fit_rho(
     goals_home, goals_away, lam_home, lam_away, grid: Optional[np.ndarray] = None
 ) -> float:

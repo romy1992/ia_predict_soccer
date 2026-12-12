@@ -39,7 +39,8 @@ def default_estimator(market: str, post: Optional[str] = None) -> GoalDistributi
     """Il modello del profilo: GLM di Poisson sulle quote, Dixon-Coles + componente comune
     per massima verosimiglianza. Goal/No Goal ha in piu' una logistica su logit(p) (`platt`: ECE
     0,015 -> 0,007, log loss invariata); le linee Over restano senza post-elaborazione, cosi'
-    P(>1,5) >= P(>2,5) >= P(>3,5) vale per costruzione."""
+    P(>1,5) >= P(>2,5) >= P(>3,5) vale per costruzione. La matrice ha la correzione per classe dei
+    punteggi (`score_bias`, vedi `distribution.fit_score_bias`): 0-0 e 2-2 non piu' sovra/sottostimati."""
     if market not in GOAL_DIST_MARKETS:
         raise ValueError(f"mercato non gestito dal profilo goal_dist_v1: {market!r}")
     return GoalDistributionClassifier(
@@ -49,6 +50,7 @@ def default_estimator(market: str, post: Optional[str] = None) -> GoalDistributi
         alpha=DEFAULT_ALPHA,
         lam3="fit",
         post=post or ("platt" if market == "goal_no_goal" else "none"),
+        score_bias=True,
     )
 
 
