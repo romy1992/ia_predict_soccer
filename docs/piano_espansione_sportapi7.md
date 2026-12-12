@@ -47,6 +47,21 @@ Restano circa 8.000 chiamate al mese per espandersi (15.000 − ~4.500 produzion
 | 2 | Mappa dei tiri 2024/25 dei top 5 | ~1.750 | Marcatori con il doppio dello storico, contro la base di tutti i campionati |
 | 3 | Quote storiche 1X2 del 1° tempo (Serie A, Premier, Liga 25/26) | ~1.000 | Modello 1X2 1° tempo confrontato col mercato |
 | 4 | Statistiche di servizio tennis (ace, doppi falli, break) su ~750 partite | ~750 | Feature per vincente, game e tie-break; mercati ace se ci sono le quote |
+| 5 | Voti dei tifosi (1X2, Goal/No Goal, prima a segnare) sulle ~2.000 partite abbinate più recenti | ~2.000 | «Noi contro loro» e prova come feature (deciso il 12/12) |
+
+Con il passo 5 la Fase 1 sale a ~10.000 chiamate contro ~8.000 disponibili: all'avvio, in base a
+`quota_remaining`, l'utente sceglie quale passo slitta a febbraio.
+
+Passo 5, dettagli:
+- `/api/v1/event/{id}/votes`. La votazione chiude al calcio d'inizio (12/12: due partite in corso, voti
+  fermi per 11 minuti), quindi i voti delle partite passate sono pre-partita e si scaricano a posteriori.
+- Insieme, le previsioni API-Football (`/predictions?fixture=`), che non usano la quota SportAPI7
+  (API-Sports ha ~5.000 chiamate libere al giorno): prima un job di prova su poche partite passate per
+  verificare che la previsione sia quella pre-partita, poi lo storico (~8.000 partite in due giorni).
+- Confronto sugli stessi fold, per 1X2 e Goal/No Goal: voti e previsioni esterne contro bookmaker senza
+  margine e contro il modello in uso; poi prova come feature con il gate stessi fold.
+- Attese basse: i nostri modelli partono dalle quote; le previsioni API-Football usano forma e scontri
+  diretti, già nelle quote. I voti sono l'unico segnale diverso (anche come squadra popolare sopravvalutata).
 
 ## Fase 2 — febbraio (espansione)
 
@@ -55,18 +70,7 @@ Restano circa 8.000 chiamate al mese per espandersi (15.000 − ~4.500 produzion
 2. Ciò che in Fase 1 ha superato il gate diventa giornaliero (es. statistiche di servizio del tennis).
 3. Se la storia 2024/25 ha aiutato, statistiche 2023/24 (~4.500).
 4. Posizioni medie, solo se il campione di dicembre è promettente.
-5. Previsioni esterne: «noi contro loro» e prova come feature (deciso il 12/12).
-   - Voti dei tifosi SportAPI7 (`/api/v1/event/{id}/votes`: 1X2, Goal/No Goal, prima squadra a segnare)
-     sulle 5.489 partite già abbinate: ~5.500 chiamate; se la quota non basta, prima le ~2.000 più recenti.
-     La votazione chiude al calcio d'inizio (12/12: due partite in corso, voti fermi per 11 minuti), quindi
-     i voti delle partite passate sono pre-partita e si scaricano a posteriori.
-   - Previsioni API-Football (`/predictions?fixture=`): non usano la quota SportAPI7 (API-Sports ha ~5.000
-     chiamate libere al giorno). Prima un job di prova su poche partite passate per verificare che la
-     previsione sia quella pre-partita; poi lo storico (~8.000 partite in due giorni).
-   - Confronto sugli stessi fold, per 1X2 e Goal/No Goal: voti e previsioni esterne contro bookmaker senza
-     margine e contro il modello in uso; poi prova come feature con il gate stessi fold.
-   - Attese basse: i nostri modelli partono dalle quote; le previsioni API-Football usano forma e scontri
-     diretti, già nelle quote. I voti sono l'unico segnale diverso (anche come squadra popolare sopravvalutata).
+5. Voti dei tifosi sulle altre ~3.500 partite abbinate, solo se il primo confronto (Fase 1, passo 5) è promettente.
 
 ## Già provato e chiuso (dicembre 2026)
 
