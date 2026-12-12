@@ -152,6 +152,27 @@ class Odds(Base):
         return {column.name: getattr(self, column.name) for column in self.__table__.columns}
 
 
+class OddsScoreMarket(Base):
+    """Quote risultato esatto e gol per squadra: una riga per esito e partita, riassunta fra i
+    bookmaker, all'apertura e all'ultimo aggiornamento pre-partita (vedi score_odds.py)."""
+    __tablename__ = 'odds_score_market'
+    fixture_id = Column(Integer, primary_key=True)
+    market = Column(String, primary_key=True)
+    line = Column(String, primary_key=True, default='')
+    outcome = Column(String, primary_key=True)
+    id_match = Column(String(36), nullable=True)
+    bookmakers = Column(Integer, nullable=False)
+    odd_median = Column(Float, nullable=False)
+    odd_max = Column(Float, nullable=False)
+    implied_mean = Column(Float, nullable=False)
+    captured_at = Column(DateTime(timezone=True), nullable=False)
+    open_bookmakers = Column(Integer, nullable=False)
+    open_odd_median = Column(Float, nullable=False)
+    open_implied_mean = Column(Float, nullable=False)
+    open_captured_at = Column(DateTime(timezone=True), nullable=False)
+    updated_at = Column(DateTime(timezone=True), nullable=False)
+
+
 class OddsSnapshot(Base):
     __tablename__ = 'odds_snapshot'
     id_snapshot = Column(String(40), primary_key=True)

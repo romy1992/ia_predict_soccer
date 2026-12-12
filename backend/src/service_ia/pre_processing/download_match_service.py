@@ -21,6 +21,7 @@ from src.data.player.player_lineup_service import extract_lineup_players
 from src.data.player.player_stats_service import extract_player_stats
 from src.repository.base.repository_db import SessionLocal
 from src.repository.match_repository import MatchRepository
+from src.repository.odds_score_market_repository import OddsScoreMarketRepository
 from src.repository.odds_snapshot_repository import OddsSnapshotRepository
 from src.repository.player_data_repository import PlayerDataRepository
 from src.service_ia.config.app_config import load_app_config
@@ -31,6 +32,7 @@ from src.service_ia.pre_processing.api_sports_provider import (
     ApiSportsQuotaExceededError,
     ApiSportsUnavailableError,
 )
+from src.service_ia.pre_processing.score_odds import PRE_MATCH_STATUSES, summarize_score_odds
 from src.service_ia.utility.request_api import base_api_statistics, get_api_sports_provider
 
 logging.basicConfig(level=logging.DEBUG)
@@ -50,6 +52,7 @@ logging.basicConfig(level=logging.DEBUG)
 """
 repo_match = MatchRepository()
 repo_snapshot = OddsSnapshotRepository()
+repo_score_odds = OddsScoreMarketRepository()
 repo_player = PlayerDataRepository()
 
 BASE_DIR = os.path.dirname(__file__)
@@ -540,6 +543,8 @@ def download_import_matches(
     # round-trip, e non c'e' identita' da contendere (la PK `id_snapshot` e'
     # un hash deterministico del contenuto).
     snapshot_buffer: list[OddsSnapshot] = []
+    # Risultato esatto e gol per squadra (vedi score_odds.py): stessa risposta /odds, nessuna chiamata in piu'.
+    score_odds_buffer: list[dict] = []
 
     for season in seasons:
         logging.info('<<< Start season %s >>>', season)
@@ -670,6 +675,10 @@ def download_import_matches(
                         fixture_bookmakers=fixture_bookmakers,
                     )
                     snapshot_buffer.extend(snapshots)
+                    if status_short in PRE_MATCH_STATUSES:
+                        score_odds_buffer.extend(
+                            summarize_score_odds(id_match_fk, id_fix, fixture_bookmakers or [])
+                        )
 
                     dict_match['statistics'] = stats_objs
                     if odds_objs:
@@ -785,6 +794,12 @@ def download_import_matches(
     except Exception as snapshot_error:
         logging.error('Errore salvataggio odds_snapshot: %s', snapshot_error)
         report['errors'].append({'fixture_id': None, 'error': f'odds_snapshot: {snapshot_error}'})
+
+    try:
+        report['score_odds_upserted'] = repo_score_odds.save_many(score_odds_buffer)
+    except Exception as score_error:
+        logging.error('Errore salvataggio odds_score_market: %s', score_error)
+        report['errors'].append({'fixture_id': None, 'error': f'odds_score_market: {score_error}'})
 
     if report['errors']:
         report['errors'] = report['errors'][:100]
