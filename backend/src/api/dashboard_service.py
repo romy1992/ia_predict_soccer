@@ -17,7 +17,11 @@ from dateutil.parser import isoparse
 from sqlalchemy.exc import OperationalError, ProgrammingError
 from sqlalchemy.orm import load_only, noload, selectinload
 
-from src.ml.baselines.bookmaker_baseline import build_fixture_baseline, get_market_outcome_baseline
+from src.ml.baselines.bookmaker_baseline import (
+    build_fixture_baseline,
+    compute_market_baseline,
+    get_market_outcome_baseline,
+)
 from src.ml.markets.corner_model.dataset import corner_dist_prediction_row
 from src.ml.markets.corner_model.distribution import corner_matrix_markets
 from src.ml.markets.esiti_derivations import derived_markets_from_probabilities
@@ -784,6 +788,28 @@ class DashboardService:
             if row.get("outcome") is not None
         }
 
+    def _line_market_baseline(self, market: str, odds_summary: dict[str, list[dict[str, Any]]]) -> dict[str, Any]:
+        """Baseline della sola linea esatta (Over/Under X) dal mercato base `cards`/`corners`.
+
+        Con entrambi i lati quotati toglie il margine come per gli U/O gol; con un lato solo resta la probabilita'
+        grezza del bookmaker, che sovrastima il lato quotato e quindi rende l'edge del modello piu' prudente.
+        """
+        threshold = market.rsplit("_line_", 1)[1].replace("_", ".")
+        wanted = {self._normalize_text(f"Over {threshold}"), self._normalize_text(f"Under {threshold}")}
+        rows = [
+            row
+            for row in odds_summary.get(self._LINE_MARKET_ODDS_COLUMN[market]) or []
+            if self._normalize_text(str(row.get("outcome") or "")) in wanted
+        ]
+        baseline = compute_market_baseline(market=market, odds_rows=rows)
+        outcomes = baseline["outcomes"]
+        total = baseline["sum_implied_raw"]
+        if len(outcomes) == 2 and total > 0:
+            for item in outcomes:
+                item["fair_probability"] = item["implied_raw"] / total
+            baseline.update(is_exclusive=True, overround=total - 1.0, sum_fair_probability=1.0)
+        return baseline
+
     def _pick_and_odd_for_prediction(
         self,
         market: str,
@@ -964,6 +990,11 @@ class DashboardService:
             if baseline_row is None and market == "h2h" and baseline_outcome == "Not Home":
                 baseline_row = self._not_home_baseline_row(bookmaker_baseline or {})
             market_baseline = ((bookmaker_baseline or {}).get("markets") or {}).get(market) or {}
+            if baseline_row is None and market in self._LINE_MARKET_ODDS_COLUMN:
+                # Linee Cards/Corners: il confronto col bookmaker si fa sulla linea esatta del mercato base
+                # (prima cercava `cards_line_X` nella baseline, che non esiste: sempre "SENZA QUOTA").
+                market_baseline = self._line_market_baseline(market, odds_summary)
+                baseline_row = get_market_outcome_baseline({"markets": {market: market_baseline}}, market, baseline_outcome)
 
             # BET-01 (Fair Odds Engine): p_market_raw/p_market_fair/fair_odd
             # standard per questo outcome, poi BET-04 (Decision Policy

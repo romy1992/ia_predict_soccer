@@ -50,3 +50,28 @@ class UnquotedLineTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class QuotedLineTest(unittest.TestCase):
+    CARDS = {
+        "cards": [
+            {"outcome": "Over 3.5", "avg_odd": 1.4, "bookmakers": 4},
+            {"outcome": "Over 4.5", "avg_odd": 1.9, "bookmakers": 4},
+            {"outcome": "Under 4.5", "avg_odd": 1.9, "bookmakers": 4},
+        ]
+    }
+
+    def test_quoted_line_is_compared_with_bookmaker_without_margin(self):
+        card = cards("cards_line_4_5", 1, self.CARDS, probability=0.6)[0]
+        self.assertNotEqual(card["value_label"], "SENZA QUOTA")
+        self.assertEqual(card["odd"], 1.9)
+        self.assertAlmostEqual(card["bookmaker_fair_probability"], 0.5)
+        self.assertAlmostEqual(card["bookmaker_overround"], 2 / 1.9 - 1.0)
+
+    def test_one_side_only_keeps_raw_probability(self):
+        card = cards("cards_line_3_5", 1, self.CARDS, probability=0.8)[0]
+        self.assertNotEqual(card["value_label"], "SENZA QUOTA")
+        self.assertAlmostEqual(card["bookmaker_fair_probability"], 1 / 1.4)
+
+    def test_other_line_quote_is_not_used(self):
+        self.assertEqual(cards("cards_line_5_5", 1, self.CARDS)[0]["value_label"], "SENZA QUOTA")
